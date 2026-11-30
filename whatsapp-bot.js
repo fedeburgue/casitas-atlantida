@@ -161,6 +161,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
 
   /* ---------- bloqueo de fechas y confirmación por enlace ---------- */
   const dia = (k, n) => { const d = new Date(k + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const casasIds = d => (d.casas && d.casas.length ? d.casas : [d.casa]);
+  const numCasa = n => (String(n || "").match(/\d+/) || [String(n)])[0];
+  function bloquearTodas(d) { casasIds(d).forEach(id => bloquearFechas(id, d.entrada, d.salida)); }
   function bloquearFechas(casaId, entrada, salida) {
     const cfg = readConfig();
     cfg.availability = cfg.availability || {};
@@ -187,7 +190,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (tipo === "pay_brou") return "🏦 *Transferencia BROU*\n" + (envT("WA_PAGO_BROU") || falta);
     if (tipo === "pay_prex") return "🌎 *Prex* (Uruguay / Argentina / exterior)\n" + (envT("WA_PAGO_PREX") || falta);
     if (tipo === "pay_abitab") return "🏪 *Red de Cobranzas (Abitab o Redpagos)*\n" + (envT("WA_PAGO_ABITAB") || falta);
-    const linkCasa = envT("WA_AIRBNB_CASA" + d.casa);
+    const linkCasa = d.multi > 1 ? "" : envT("WA_AIRBNB_CASA" + d.casa);
     const link = linkCasa || envT("WA_AIRBNB_LINK");
     return "💳 *Tarjeta de crédito vía Airbnb*\n" +
       (linkCasa ? "Publicación de *" + (d.casaNombre || "la casa") + "* en Airbnb:\n" : "Perfil de Casitas Atlántida en Airbnb:\n") + (link || "(te lo enviamos enseguida)") + "\n\n" +
@@ -197,18 +200,19 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "2️⃣ Tocá *Registrarte* y creá tu usuario con email, teléfono, Google o Apple. Completá tu nombre y fecha de nacimiento, y confirmá tu email o teléfono.\n" +
       (linkCasa ? "3️⃣ Abrí el enlace de arriba: te lleva directo a la casa que elegiste.\n" : "3️⃣ Abrí el perfil de Casitas Atlántida con el enlace de arriba y elegí *" + (d.casaNombre || "la casa") + "*.\n") +
       "4️⃣ Seleccioná las fechas " + fmtLargo(d.entrada) + " al " + fmtLargo(d.salida) + " y pagá con tarjeta dentro de Airbnb.\n" +
-      "5️⃣ Mandame por acá una captura de la reserva en Airbnb.";
+      "5️⃣ Mandame por acá una captura de la reserva en Airbnb." + (d.multi > 1 ? "\n\n🏡 Como son *" + d.multi + " casas*, en Airbnb se hace una reserva por cada casa (" + (d.casaNombre || "") + "), con las mismas fechas." : "");
   }
-  const CIERRE_PAGO = "\n\nEnviando el *comprobante* (o la captura de la reserva en Airbnb) y la *foto del documento de identidad del huésped principal*, la reserva queda confirmada ✅";
+  const CIERRE_PAGO = "\n\n📌 *Para confirmar tu reserva, mandame por acá 2 fotos:*\n*1)* El *comprobante* del pago (o la captura de la reserva en Airbnb).\n*2)* El *documento de identidad* (cédula o pasaporte) del huésped principal.\n\n📎 Para enviarlas tocá el *clip* o el *+* al lado de donde escribís, y elegí *Cámara* o *Galería*. Cuando lleguen las dos, la reserva queda confirmada ✅";
 
   function detallesReserva(d) {
     const r = d.r || {};
-    const num = (String(d.casaNombre || "").match(/\d+/) || [String(d.casa)])[0];
-    const total = r.precioTotal ? "USD " + r.precioTotal.usd + " (aprox. $ " + r.precioTotal.uyu + ")" : "a confirmar";
+    const K = d.multi > 1 ? d.multi : 1;
+    const num = casasIds(d).map(id => { const c = (r.casas || []).find(x => x.id === id); return numCasa(c ? c.nombre : id); }).join(" y ");
+    const total = r.precioTotal ? "USD " + (r.precioTotal.usd * K) + " (aprox. $ " + (r.precioTotal.uyu * K) + ")" + (K > 1 ? " por las " + K + " casas" : "") : "a confirmar";
     return [
       "¡Gracias por elegir Casitas Atlántida! 🏡", "",
       "✅ *DETALLES DE LA RESERVA*", "",
-      "🏠 Casa: " + num,
+      "🏠 " + (K > 1 ? "Casas: " : "Casa: ") + num,
       "📅 Entrada: " + fmtLargo(d.entrada) + " – desde 14:00 h",
       "📅 Salida: " + fmtLargo(d.salida) + " – hasta 10:00 h",
       "💰 Total: " + total, "",
@@ -256,17 +260,90 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const menuFaq = (to) => list(to, "Estas son las consultas más frecuentes. ¿Sobre qué querés saber?", "Ver preguntas", FAQ.map(f => [f.id, f.titulo, f.desc]));
 
   /* ---------- conversación ---------- */
+  // Cuando el cliente responde algo que no entendemos: explicamos qué hacer y repetimos la pregunta.
+  // Si se traba dos veces seguidas en el mismo paso, ofrecemos hablar con una persona.
+  const AYUDA = {
+    fechas: "No pude entender las fechas 😅\nEscribilas así, con *día de entrada* y *día de salida*:\n• *3 al 12 de diciembre*\n• *03/12 al 12/12*\n(El día de salida es el día que se van.)",
+    personas: "Necesito saber cuántas personas se alojarán 🙂\nTocá el botón *Elegir cantidad* y elegí un número de la lista, o escribí solo el número (por ejemplo: *4*). Contá adultos y niños.",
+    menores: "Tocá el botón *Elegir cantidad* y elegí cuántos son menores o bebés (o *Ninguno* si son todos adultos). También podés escribir solo el número.",
+    multi: "Tocá uno de los botones de abajo 👇: *Sí, seguir* para continuar con esas casas, o *Cambiar personas* si querés modificar la cantidad.",
+    casa: "Para seguir, tocá el botón *Elegir casa* y elegí la que más te guste 🏡",
+    fotos: "Tocá uno de los botones de abajo 👇 para ver las fotos o para seguir sin verlas.",
+    mascota: "Tocá uno de los botones de abajo 👇 para decirme si viajás con mascota.",
+    m_mas: "Tocá uno de los botones de abajo 👇 para continuar.",
+    carga: "Tocá uno de los botones de abajo 👇 para decirme si necesitás cargar un auto eléctrico.",
+    playa: "Tocá uno de los botones de abajo 👇 para decirme si querés el servicio de playa.",
+    sillas: "Tocá el botón *Elegir sillas* y elegí cuántas necesitás.",
+    precio: "Tocá uno de los botones de abajo 👇 para reservar o para consultar una duda.",
+    pago: "Tocá el botón *Elegir forma de pago* y elegí cómo preferís pagar la seña.",
+  };
+  // Si el cliente escribe en vez de tocar un botón, intentamos entender qué quiso elegir.
+  const NUM = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 };
+  function numeroDe(low) {
+    const m = low.match(/\b(\d{1,2})\b/);
+    if (m) return +m[1];
+    const w = low.split(/\s+/).find(x => NUM[x] && x !== "un" && x !== "una" || x === "uno");
+    return w ? NUM[w] : 0;
+  }
+  const SI = /^(si|sii+|sí|dale|ok|okey|oka|claro|por supuesto|obvio|bueno|de una|listo|perfecto|quiero|me interesa|mostrame|mostrarme|ver|vamos|adelante|seguir|sigamos|continuar)\b/;
+  const NO = /^(no|nop|nope|ninguno|ninguna|nada|gracias no|ahora no|no gracias|sin)\b/;
+  function interpretar(step, low, d, r) {
+    if (!low) return "";
+    switch (step) {
+      case "fotos": return NO.test(low) ? "fotos_no" : (SI.test(low) || /foto|ver|mostr/.test(low)) ? "fotos_si" : "";
+      case "mascota": case "m_mas":
+        if (NO.test(low) || /sin mascota|no tengo|no llevo|no traigo/.test(low)) return "m_no";
+        if (/(mas de una|varias|dos|tres|2|3)/.test(low)) return "m_mas";
+        if (SI.test(low) || /(perro|perra|gato|gata|mascota|una)/.test(low)) return "m_una";
+        return "";
+      case "carga": return NO.test(low) ? "ev_no" : (SI.test(low) || /(auto|electric|cargar|carga|enchuf)/.test(low)) ? "ev_si" : "";
+      case "playa": return NO.test(low) ? "pl_no" : (SI.test(low) || /(sillas|sombrilla|playa|incluir)/.test(low)) ? "pl_si" : "";
+      case "sillas": { const n = numeroDe(low); return n >= 1 && n <= 4 ? "s_" + n : ""; }
+      case "precio":
+        if (/(duda|pregunta|consulta|consultar|hablar|persona)/.test(low)) return "duda";
+        if (/(ahora no|despues|mas tarde|lo pienso|pensar|no gracias|^no\b)/.test(low)) return "ahora_no";
+        if (SI.test(low) || /(reserv|confirm|avanz)/.test(low)) return "reservar";
+        return "";
+      case "pago":
+        if (/(airbnb|air bnb|tarjeta|credito|visa|master)/.test(low)) return "pay_airbnb";
+        if (/(brou|transfer|banco|cuenta|deposito)/.test(low)) return "pay_brou";
+        if (/prex/.test(low)) return "pay_prex";
+        if (/(abitab|redpagos|red pagos|cobranza|efectivo)/.test(low)) return "pay_abitab";
+        return "";
+      case "multi": return SI.test(low) ? "mc_si" : "";
+      case "menores": { if (/(ninguno|ninguna|todos adultos|adultos|no hay|no)$/.test(low) || NO.test(low)) return "mn_0"; const n = numeroDe(low); return n >= 1 && n < d.personas ? "mn_" + n : ""; }
+      case "casa": {
+        const mc = low.match(/^(?:la |el |casa |la casa |numero |n )?(\d)$/) || low.match(/\bcasa (?:numero |n )?(\d)\b/);
+        const n = mc ? +mc[1] : 0;
+        const c = (r.casas || []).find(x => x.libre && x.id === n);
+        if (c) return "c_" + c.id;
+        const por = (r.casas || []).find(x => x.libre && low.includes(norm(String(x.nombre || "")).replace(/^casa \d+\s*/, "")) && norm(String(x.nombre || "")).replace(/^casa \d+\s*/, "").length > 2);
+        return por ? "c_" + por.id : "";
+      }
+    }
+    return "";
+  }
+  async function reintento(to, s) {
+    s.errPaso = s.errPaso === s.step ? (s.errN || 0) : 0;
+    s.errN = s.errPaso + 1; s.errPaso = s.step;
+    await text(to, AYUDA[s.step] || "No te entendí del todo 🙏");
+    await preguntar(to, s);
+    if (s.errN >= 2) await buttons(to, "Si preferís, te atiende una persona del equipo 🙌", [["humano", "Hablar con alguien"], ["reiniciar", "Empezar de nuevo"]]);
+  }
+
   async function preguntar(to, s) {
     const d = s.d, r = d.r || {};
     switch (s.step) {
       case "fechas":
-        return text(to, "¿Para qué fechas buscás? Escribilo así: *3 al 12 de diciembre* 📅");
+        return text(to, "📅 ¿Para qué fechas buscás?\nEscribime el *día que llegan* y el *día que se van*, por ejemplo:\n• *3 al 12 de diciembre*\n• *03/12 al 12/12*");
       case "personas":
-        return list(to, "¿Cuántas personas son?", "Elegir cantidad",
+        return list(to, "👥 Elegiste *" + (d.casaNombre || "la casa") + "*. ¿Cuántas personas se van a alojar? (contá adultos y niños)\nTocá el botón de abajo y elegí un número, o escribilo.", "Elegir cantidad",
           [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ["p_" + n, n + (n === 1 ? " persona" : " personas")]));
       case "menores":
         return list(to, "Las casas están pensadas para *4 personas* 🏡. Para ver cómo acomodarlos: de las " + d.personas + " personas, ¿cuántos son *menores o bebés*?", "Elegir cantidad",
           [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(n => n < d.personas).map(n => ["mn_" + n, n === 0 ? "Ninguno, todos adultos" : n + (n === 1 ? " menor/bebé" : " menores/bebés")]));
+      case "multi":
+        return buttons(to, d.multiMsg, [["mc_si", "Sí, seguir"], ["humano", "Hablar con alguien"], ["reiniciar", "Cambiar personas"]]);
       case "casa": {
         const libres = (r.casas || []).filter(c => c.libre && c.entraLaGente);
         return list(to, "¡Buenas noticias! Para " + fmt(d.entrada) + " al " + fmt(d.salida) + " hay " + (libres.length === 1 ? "1 casa libre" : libres.length + " casas libres") + ". ¿Cuál querés ver?",
@@ -286,7 +363,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         return list(to, "¿Cuántas sillas necesitás?", "Elegir sillas", [1, 2, 3, 4].map(n => ["s_" + n, n + (n === 1 ? " silla" : " sillas")]));
       case "precio": {
         const L = ["✅ *Resumen*", d.casaNombre + " · " + fmt(d.entrada) + " al " + fmt(d.salida) + " (" + r.noches + " noches) · " + d.personas + " personas"];
-        if (r.precioTotal) L.push("💰 Total: *USD " + r.precioTotal.usd + "* (aprox. $ " + r.precioTotal.uyu + ")");
+        const K = d.multi > 1 ? d.multi : 1;
+        if (r.precioTotal) L.push("💰 Total: *USD " + (r.precioTotal.usd * K) + "* (aprox. $ " + (r.precioTotal.uyu * K) + ")" + (K > 1 ? " por las " + K + " casas (USD " + r.precioTotal.usd + " cada una)" : ""));
         else L.push("💰 El precio para esas fechas te lo confirmamos enseguida.");
         if (d.playa === "si") L.push("🏖️ Servicio de playa incluido (" + d.sillas + " sillas y sombrilla).");
         if (d.carga === "si") L.push(r.enTemporada ? "⚡ Carga eléctrica: gratuita en verano." : "⚡ Carga eléctrica: $300 UYU por carga completa, aparte.");
@@ -294,8 +372,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         return buttons(to, L.join("\n"), [["reservar", "Reservar ahora"], ["duda", "Tengo una duda"], ["ahora_no", "Ahora no"]]);
       }
       case "pago": {
-        const se = r.sena;
-        return list(to, "Para confirmar la reserva solicitamos seña del valor de una noche" + (se ? ": *USD " + se.usd + "* (aprox. $ " + se.uyu + ")" : "") + ".\n\n¿Cómo preferís pagarla?", "Elegir forma de pago", [
+        const se = r.sena, K = d.multi > 1 ? d.multi : 1;
+        return list(to, "Para confirmar la reserva solicitamos seña del valor de una noche" + (K > 1 ? " por casa" : "") + (se ? ": *USD " + (se.usd * K) + "* (aprox. $ " + (se.uyu * K) + ")" : "") + ".\n\n¿Cómo preferís pagarla?", "Elegir forma de pago", [
           ["pay_airbnb", "Tarjeta (Airbnb)", "Tarjeta de crédito vía Airbnb"],
           ["pay_brou", "Transferencia BROU", "Cuenta en pesos o dólares"],
           ["pay_prex", "Prex", "Uruguay, Argentina y exterior"],
@@ -343,7 +421,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     let s = sessions[from];
     if (!s || now - s.ts > 48 * 3600 * 1000) s = sessions[from] = { step: "inicio", d: {}, ts: now };
     s.ts = now;
-    const txt = (input.text || "").trim(), low = norm(txt), id = input.id || "";
+    const txt = (input.text || "").trim(), low = norm(txt); let id = input.id || "";
     if (IGNORAR.has(from)) return;
 
     let reinicio = false;
@@ -358,6 +436,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (id === "humano" || /(hablar con (alguien|una persona|un humano|el due)|quiero hablar|asesor)/.test(low)) { await derivar(from, s); save(); return; }
 
     const d = s.d;
+    if (!id && txt && !input.media) { const g = interpretar(s.step, low, d, d.r || {}); if (g) id = g; }
     switch (s.step) {
       case "inicio":
       case "fechas":
@@ -374,63 +453,75 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           if (f) { await responderFaq(from, f); break; }
         }
         const p = parseDates(txt);
-        if (p && p.error) { await text(from, "Esa fecha ya pasó. ¿Para qué fechas buscás?"); break; }
+        if (p && p.error) { await text(from, "Esa fecha ya pasó 🙂 ¿Para qué fechas buscás? Escribilas así: *3 al 12 de diciembre*."); break; }
         if (p) {
           const saludo = s.step === "inicio";
           d.entrada = p.entrada; d.salida = p.salida;
           await text(from, (saludo ? "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️\n" : "") + "Anoto: *" + fmtLargo(p.entrada) + " al " + fmtLargo(p.salida) + "*.");
-          s.step = "personas"; await preguntar(from, s);
+          await calcular(from, s);
         } else if (s.step === "inicio") {
           if (id === "consultar" || reinicio || INTENCION.test(low)) {
-            await text(from, "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️ Te ayudo a encontrar casa y reservar.");
+            await text(from, "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️\nTe ayudo a reservar en pocos pasos: 1) fechas, 2) casa disponible, 3) cantidad de personas, 4) precio y reserva. Respondé tocando los botones o escribiendo. Si en algún momento querés hablar con una persona, escribí *hablar con alguien*.");
             s.step = "fechas"; await preguntar(from, s);
           } else if (process.env.WA_SALUDO !== "no") {
             await buttons(from, "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️ ¿En qué te ayudo?", [["consultar", "Consultar fechas"], ["faq_menu", "Preguntas frecuentes"], ["humano", "Hablar con alguien"]]);
           }
           // con WA_SALUDO=no, un mensaje sin intención de reserva no recibe respuesta automática (lo atendés vos)
         } else {
-          await text(from, "No pude entender las fechas. Probá así: *3 al 12 de diciembre* o *03/12 al 12/12*.");
+          await reintento(from, s);
         }
         break;
       }
       case "personas": {
-        const n = id.startsWith("p_") ? +id.slice(2) : parseInt(txt, 10);
-        if (!n || n < 1 || n > 20) { await preguntar(from, s); break; }
-        d.personas = n; d.menores = 0; d.excepcion = false;
+        const n = id.startsWith("p_") ? +id.slice(2) : (/^(una|un|solo yo|yo solo|sola|solo|una persona)\b/.test(low) ? 1 : numeroDe(low));
+        if (!n || n < 1 || n > 20) { await reintento(from, s); break; }
+        d.personas = n; d.menores = 0; d.excepcion = false; d.multi = 0;
         if (n > 4) { s.step = "menores"; await preguntar(from, s); break; }
-        await calcular(from, s); break;
+        s.step = "fotos"; await preguntar(from, s); break;
       }
       case "menores": {
         const m = id.startsWith("mn_") ? +id.slice(3) : (/^\d+$/.test(txt) ? +txt : NaN);
-        if (isNaN(m) || m < 0 || m >= d.personas) { await preguntar(from, s); break; }
+        if (isNaN(m) || m < 0 || m >= d.personas) { await reintento(from, s); break; }
         d.menores = m;
         const ad = d.personas - m;
         if (ad <= 4 && m >= 1 && d.personas <= 5) {
           d.excepcion = true;
           await text(from, "Las casas están confeccionadas para *4 personas*, pero con " + ad + (ad === 1 ? " adulto" : " adultos") + " y " + m + (m === 1 ? " menor/bebé" : " menores/bebés") + " lo podemos contemplar en una sola casa 🙂. El propietario te confirma la acomodación al reservar.");
-          await calcular(from, s); break;
+          s.step = "fotos"; await preguntar(from, s); break;
         }
         // grupo grande: hacen falta varias casas
         const K = Math.ceil(d.personas / 4);
         const r = await disp(d.entrada, d.salida, 0);
         if (r.error) { s.step = "fechas"; await text(from, r.error); await preguntar(from, s); break; }
         const libres = (r.casas || []).filter(c => c.libre);
-        let msg = "Cada casa es para *hasta 4 personas*. Para " + d.personas + " personas necesitarían *" + K + " casas* 🏡🏡";
-        if (libres.length >= K) msg += ".\n✅ Para " + fmt(d.entrada) + " al " + fmt(d.salida) + " hay " + libres.length + " casas libres.";
-        else msg += ".\n⚠️ Para " + fmt(d.entrada) + " al " + fmt(d.salida) + " hay " + libres.length + (libres.length === 1 ? " casa libre" : " casas libres") + ", así que habría que coordinar.";
-        if (r.precioTotal && libres.length >= K) msg += "\n💰 Referencia: USD " + r.precioTotal.usd + " por casa × " + K + " = *USD " + (r.precioTotal.usd * K) + "*.";
-        msg += "\nLa reserva de varias casas la coordina una persona del equipo para dejarlas juntas y ajustar los detalles.";
-        d.multi = K;
-        await buttons(from, msg, [["humano", "Hablar con alguien"], ["reiniciar", "Cambiar personas"]]);
+        const elegida = libres.find(c => c.id === d.casa);
+        const otras = libres.filter(c => c.id !== d.casa);
+        const lote = (elegida ? [elegida] : []).concat(otras).slice(0, K);
+        const encabezado = "Cada casa es para *hasta 4 personas*. Para " + d.personas + " personas necesitan reservar *" + K + " casas* 🏡";
+        if (lote.length >= K) {
+          d.casas = lote.map(c => c.id); d.casa = d.casas[0]; d.multi = K;
+          d.casaNombre = lote.map(c => c.nombre).join(" + ");
+          const total = r.precioTotal ? "\n💰 Referencia: USD " + r.precioTotal.usd + " por casa × " + K + " = *USD " + (r.precioTotal.usd * K) + "*." : "";
+          d.multiMsg = encabezado + ".\n✅ Para " + fmt(d.entrada) + " al " + fmt(d.salida) + " hay lugar: les reservamos *" + d.casaNombre + "*." + total + "\n\n¿Seguimos con esas " + K + " casas?";
+          s.step = "multi"; await preguntar(from, s);
+        } else {
+          d.multi = 0; d.alts = [];
+          s.step = "alternativas";
+          await buttons(from, encabezado + ".\n😕 Para " + fmt(d.entrada) + " al " + fmt(d.salida) + " solo hay " + libres.length + (libres.length === 1 ? " casa libre" : " casas libres") + ". Podés probar con *otras fechas*, cambiar la cantidad de personas o hablar con alguien del equipo.", [["otras", "Probar otras fechas"], ["reiniciar", "Cambiar personas"], ["humano", "Hablar con alguien"]]);
+        }
         break;
+      }
+      case "multi": {
+        if (id !== "mc_si") { await reintento(from, s); break; }
+        s.step = "mascota"; await preguntar(from, s); break;
       }
       case "casa": {
         const c = id.startsWith("c_") ? (d.r.casas || []).find(x => "c_" + x.id === id) : null;
-        if (!c) { await preguntar(from, s); break; }
-        d.casa = c.id; d.casaNombre = c.nombre; s.step = "fotos"; await preguntar(from, s); break;
+        if (!c) { await reintento(from, s); break; }
+        d.casa = c.id; d.casas = [c.id]; d.multi = 0; d.casaNombre = c.nombre; s.step = "personas"; await preguntar(from, s); break;
       }
       case "fotos": {
-        if (id !== "fotos_si" && id !== "fotos_no") { await preguntar(from, s); break; }
+        if (id !== "fotos_si" && id !== "fotos_no") { await reintento(from, s); break; }
         if (id === "fotos_si") await text(from, "📸 Fotos y comodidades de " + d.casaNombre + ":\n" + SITE + "/?casa=" + d.casa + "\n\nCuando termines de mirar, seguimos acá. 😊");
         s.step = "mascota"; await preguntar(from, s); break;
       }
@@ -439,12 +530,12 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         if (id === "m_no") d.mascota = "no";
         else if (id === "m_una" || id === "m_ok") d.mascota = "una";
         else if (id === "m_mas") { d.mascota = "mas"; s.step = "m_mas"; await preguntar(from, s); break; }
-        else { await preguntar(from, s); break; }
+        else { await reintento(from, s); break; }
         if (d.mascota === "una") await text(from, REGLAS_MASCOTA);
         s.step = "carga"; await preguntar(from, s); break;
       }
       case "carga": {
-        if (id !== "ev_si" && id !== "ev_no") { await preguntar(from, s); break; }
+        if (id !== "ev_si" && id !== "ev_no") { await reintento(from, s); break; }
         d.carga = id === "ev_si" ? "si" : "no";
         if (d.carga === "si") await text(from, textoCarga(d.r.enTemporada));
         s.step = d.r.enTemporada ? "playa" : "precio"; d.playa = d.r.enTemporada ? undefined : "na";
@@ -453,10 +544,11 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       case "playa": {
         if (id === "pl_no") { d.playa = "no"; s.step = "precio"; }
         else if (id === "pl_si") { d.playa = "si"; s.step = "sillas"; }
+        else { await reintento(from, s); break; }
         await preguntar(from, s); break;
       }
       case "sillas": {
-        if (!id.startsWith("s_")) { await preguntar(from, s); break; }
+        if (!id.startsWith("s_")) { await reintento(from, s); break; }
         d.sillas = +id.slice(2); s.step = "precio"; await preguntar(from, s); break;
       }
       case "precio": {
@@ -467,7 +559,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           await preguntar(from, s);
         } else if (id === "duda") { await derivar(from, s); }
         else if (id === "ahora_no") { await text(from, "¡Sin problema! Cuando quieras retomar, escribí *hola*. Gracias por consultar. 🌴"); s.step = "inicio"; s.d = {}; }
-        else await preguntar(from, s);
+        else await reintento(from, s);
         break;
       }
       case "pago":
@@ -482,12 +574,12 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           await avisarDueno("💳 Eligió pagar con: " + ({ pay_airbnb: "Airbnb", pay_brou: "Transferencia BROU", pay_prex: "Prex", pay_abitab: "Abitab/Redpagos" }[id]) + "\nhttps://wa.me/" + from);
           break;
         }
-        if (s.step === "pago") { await preguntar(from, s); break; }
+        if (s.step === "pago") { await reintento(from, s); break; }
         if (!input.media) {
           // El recordatorio sale una sola vez; después el asistente se calla y te avisa lo que escribe el cliente.
           if (!d.recordado) {
             d.recordado = Date.now();
-            await text(from, "Cuando los tengas, mandame por acá el *comprobante* y la *foto del documento de identidad del huésped principal*. 🙌\nSi tenés alguna duda, escribí *hablar con alguien* y te atiende una persona.");
+            await text(from, "Cuando los tengas, mandame por acá *2 fotos*: el *comprobante* del pago y el *documento de identidad* del huésped principal. 📎 (tocá el clip o el +, y elegí Cámara o Galería) 🙌\nSi tenés alguna duda, escribí *hablar con alguien* y te atiende una persona.");
           } else {
             await avisarDueno("💬 El cliente escribió mientras espera para reservar: \"" + cut(txt, 300) + "\"\n" + resumen(s, from), "https://wa.me/" + from, "Mensaje de un cliente");
           }
@@ -495,7 +587,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         }
         d.docs = (d.docs || 0) + 1;
         if (d.docs < 2) {
-          await text(from, "Recibí 1 archivo ✅ Para confirmar necesito *los dos*: el comprobante de pago (o captura de Airbnb) y la foto del documento de identidad del huésped principal. Me falta 1 más.");
+          await text(from, "Recibí 1 archivo ✅ Falta *1 más*: si ya me mandaste el comprobante, ahora mandame la *foto del documento de identidad* del huésped principal; y si mandaste el documento, falta el *comprobante* del pago (o la captura de Airbnb). 📎");
           await avisarDueno("📎 Llegó el primer archivo de https://wa.me/" + from + ". Falta el segundo (comprobante o documento).");
           break;
         }
@@ -503,8 +595,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         let libre = true;
         try {
           const r2 = await disp(d.entrada, d.salida, d.personas);
-          const c2 = (r2.casas || []).find(x => x.id === d.casa);
-          libre = !!(c2 && c2.libre);
+          libre = casasIds(d).every(id => { const c2 = (r2.casas || []).find(x => x.id === id); return !!(c2 && c2.libre); });
         } catch (e) {}
         addLead({ tipo: "documentacion", cliente: from, phoneId: phoneCtx.getStore() || PHONE_ID, d });
         if (!libre || process.env.WA_CONFIRMAR_AUTO === "no") {
@@ -513,7 +604,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           else await avisarDueno("⚠️ REVISAR: llegaron comprobante y documento pero la casa figura ocupada en esas fechas.\n" + resumen(s, from), "https://wa.me/" + from, "Revisar reserva");
         } else {
           await text(from, detallesReserva(d));
-          try { bloquearFechas(d.casa, d.entrada, d.salida); } catch (e) { console.error("[wa] no se pudieron bloquear las fechas", e.message); }
+          try { bloquearTodas(d); } catch (e) { console.error("[wa] no se pudieron bloquear las fechas", e.message); }
           const cf = leerConf(); cf[from + ":" + d.entrada + ":" + d.salida] = new Date().toISOString();
           try { fs.writeFileSync(CONF_FILE, JSON.stringify(cf)); } catch (e) {}
           await avisarDueno("✅ RESERVA CONFIRMADA y fechas bloqueadas (Airbnb las toma en su próxima sincronización). Verificá el pago.\n" + resumen(s, from), "https://wa.me/" + from, "Reserva confirmada");
@@ -606,10 +697,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (cf[clave]) return pag("Ya estaba confirmada ✅", "Esta reserva ya se confirmó antes. No se envió nada de nuevo.");
     try {
       const r2 = await disp(d.entrada, d.salida, d.personas);
-      const c2 = (r2.casas || []).find(x => x.id === d.casa);
-      if (!(c2 && c2.libre)) return pag("Ojo: la casa figura ocupada ⚠️", "Esas fechas ya están ocupadas en tu calendario. No confirmé nada. Revisalo antes de avisarle al cliente.");
+      if (!casasIds(d).every(id => { const c2 = (r2.casas || []).find(x => x.id === id); return !!(c2 && c2.libre); })) return pag("Ojo: la casa figura ocupada ⚠️", "Esas fechas ya están ocupadas en tu calendario (en alguna de las casas). No confirmé nada. Revisalo antes de avisarle al cliente.");
     } catch (e) {}
-    try { bloquearFechas(d.casa, d.entrada, d.salida); } catch (e) { return pag("No pude bloquear las fechas", "Probá de nuevo en un rato."); }
+    try { bloquearTodas(d); } catch (e) { return pag("No pude bloquear las fechas", "Probá de nuevo en un rato."); }
     await phoneCtx.run(lead.phoneId || PHONE_ID, () => text(c, detallesReserva(d)));
     cf[clave] = new Date().toISOString();
     try { fs.writeFileSync(CONF_FILE, JSON.stringify(cf)); } catch (e) {}
