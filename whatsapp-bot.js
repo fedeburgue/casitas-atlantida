@@ -88,12 +88,17 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const fmtLargo = k => { const [y, m, d] = k.split("-").map(Number); return d + " " + MES_CORTO[m] + " " + y; };
 
   function parseDates(raw) {
-    const t = norm(raw), hoy = today(), yHoy = Number(hoy.slice(0, 4));
+    let t = norm(raw).replace(/[,;]/g, " ");
+    t = t.replace(/\b(desde|del|dia|dias|los|las|entre|llegamos|llego|llegaria|ingreso|ingresamos|salimos|salgo|salida|entrada|check ?in|check ?out)\b/g, " ")
+      .replace(/\bhasta (?:el )?/g, " al ").replace(/\b(?:y|e) (?:el )?(?=\d)/g, " al ").replace(/\s+/g, " ").trim();
+    const hoy = today(), yHoy = Number(hoy.slice(0, 4));
     let d1, m1, y1, d2, m2, y2, m;
     m = t.match(/(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\s*(?:al|a|hasta(?: el)?|-)\s*(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?/);
     if (m) {
       d1 = +m[1]; m1 = +m[2]; y1 = m[3] ? +m[3] : null; d2 = +m[4]; m2 = +m[5]; y2 = m[6] ? +m[6] : null;
       if (y1 && y1 < 100) y1 += 2000; if (y2 && y2 < 100) y2 += 2000;
+    } else if ((m = t.match(/\b(\d{1,2})\s*(?:al|a|-)\s*(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/))) {
+      d1 = +m[1]; d2 = +m[2]; m1 = m2 = +m[3]; y1 = y2 = m[4] ? (+m[4] < 100 ? 2000 + +m[4] : +m[4]) : null;
     } else {
       m = t.match(new RegExp("(\\d{1,2})(?:\\s*de)?\\s*(" + MON + ")?\\s*(?:al|a|hasta el|hasta|-)\\s*(\\d{1,2})(?:\\s*de)?\\s*(" + MON + ")(?:\\s*(?:de|del)?\\s*(\\d{4}))?"));
       if (!m) return null;
@@ -110,6 +115,89 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (salida <= entrada) return null;
     if (entrada < hoy) return { error: "pasado" };
     return { entrada, salida };
+  }
+
+  // ---- Fiestas y temporadas por nombre: se propone un rango típico y el cliente lo confirma ----
+  function periodoNombrado(t) {
+    const hoy = today(), y0 = +hoy.slice(0, 4);
+    const proxima = (m1, d1, m2, d2) => {
+      for (let y = y0; y <= y0 + 1; y++) {
+        const e = key(y, m1, d1), sy = m2 < m1 ? y + 1 : y, sa = key(sy, m2, d2);
+        if (e >= hoy) return { entrada: e, salida: sa };
+      }
+      return null;
+    };
+    const temporada = (label, def) => {
+      try {
+        const se = (readConfig().seasons || []).find(x => norm(x.label) === norm(label));
+        if (se) { const [m1, d1] = se.from.split("-").map(Number), [m2, d2] = se.to.split("-").map(Number); return proxima(m1, d1, m2, d2); }
+      } catch (e) {}
+      return proxima(...def);
+    };
+    if (/\bnavidad(es)?\b/.test(t)) return Object.assign({ nombre: "Navidad" }, proxima(12, 23, 12, 28));
+    if (/(fin de a[nñ]o|nochevieja|reveillon|ano nuevo.*fin|fin de ano)/.test(t) || /\bfin de ano\b/.test(t)) return Object.assign({ nombre: "Fin de año" }, proxima(12, 28, 1, 2));
+    if (/\ba[nñ]o nuevo\b|\bano nuevo\b/.test(t)) return Object.assign({ nombre: "Año Nuevo" }, proxima(12, 30, 1, 4));
+    if (/\bcarnaval(es)?\b/.test(t)) return Object.assign({ nombre: "Carnaval" }, temporada("Carnaval", [2, 5, 2, 10]));
+    if (/(semana de turismo|semana santa)/.test(t)) return Object.assign({ nombre: "Semana de Turismo" }, temporada("Semana de Turismo", [3, 22, 3, 28]));
+    return null;
+  }
+
+  // ---- Fechas dichas "a lo vago": noches en vez de salida, un solo día, o sin mes ----
+  const NUMP = { un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, catorce: 14, quince: 15 };
+  function nochesDe(t) {
+    if (/\bquincena\b/.test(t)) return 14;
+    let m = t.match(/\b(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|catorce|quince)\s*(noches?|dias?|semanas?)\b/);
+    if (!m) return 0;
+    const n = /^\d/.test(m[1]) ? +m[1] : NUMP[m[1]];
+    if (/semana/.test(m[2])) return n * 7;
+    if (/dia/.test(m[2])) return Math.max(1, n - 1); // "5 días" = llegan y se van al 5º día
+    return n;
+  }
+  function entenderFechas(raw, abierto) {
+    const p = parseDates(raw);
+    if (p) return p;
+    const t = norm(raw);
+    const uno = parseUna(t), n = nochesDe(t);
+    if (!uno && abierto) { const pn = periodoNombrado(t); if (pn && pn.entrada) return { sugerida: pn }; }
+    if (uno && n) { const sal = dia(uno, n); return uno < today() ? { error: "pasado" } : { entrada: uno, salida: sal, deNoches: n }; }
+    if (uno) { // "llegamos el 3 de febrero y salimos el 12"
+      const k = t.match(/(?:salimos|salgo|salida|nos vamos|me voy|volvemos|hasta)\b(.*)$/);
+      if (k) { const c = completar({ pendSalida: uno }, k[1]); if (c) return uno < today() ? { error: "pasado" } : c; }
+    }
+    if (uno && abierto) return uno < today() ? { error: "pasado" } : { pendSalida: uno };
+    // "del 3 al 12" sin mes
+    const sm = t.replace(/\b(desde|del|el|los|dias|dia)\b/g, " ").match(/^\s*(\d{1,2})\s*(?:al|a|hasta|-|y)\s*(\d{1,2})\s*$/);
+    if (sm && abierto && +sm[2] > +sm[1] && +sm[1] <= 31 && +sm[2] <= 31) return { pendMes: { d1: +sm[1], d2: +sm[2] } };
+    return null;
+  }
+  // Completa lo que faltaba (la salida, o el mes) con el mensaje siguiente
+  function completar(d, raw) {
+    const t = norm(raw);
+    if (d.pendSalida) {
+      const E = d.pendSalida, n = nochesDe(t);
+      let sal = null;
+      if (n) sal = dia(E, n);
+      else {
+        const u = parseUna(t);
+        if (u && u > E) sal = u;
+        else {
+          const dm = t.match(/^\D*?(\d{1,2})\D*$/);
+          if (dm) {
+            const dd = +dm[1], [y, mo, de] = E.split("-").map(Number);
+            let yy = y, mm = mo;
+            if (dd <= de) { mm++; if (mm > 12) { mm = 1; yy++; } }
+            if (valid(yy, mm, dd)) sal = key(yy, mm, dd);
+          }
+        }
+      }
+      return sal ? { entrada: E, salida: sal } : null;
+    }
+    if (d.pendMes) {
+      const mm = t.match(new RegExp("\\b(" + MON + ")\\b(?:\\s*(?:de|del)?\\s*(\\d{4}))?"));
+      if (!mm) return null;
+      return parseDates(d.pendMes.d1 + " al " + d.pendMes.d2 + " de " + mm[1] + (mm[2] ? " " + mm[2] : ""));
+    }
+    return null;
   }
 
   async function disp(entrada, salida, personas) {
@@ -177,7 +265,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const CONF_FILE = path.join(DATA_DIR, "wa-confirmadas.json");
   const leerConf = () => { try { return JSON.parse(fs.readFileSync(CONF_FILE, "utf-8")); } catch (e) { return {}; } };
 
-  const INTENCION = /(disponib|reserv|fecha|alquil|casita|precio|tarifa|libre|estad[ií]a|noches|cuanto sale|cuanto cuesta|semana|quincena)/;
+  const INTENCION = /(navidad|fin de a[nñ]o|a[nñ]o nuevo|nochevieja|carnaval|semana de turismo|semana santa|disponib|reserv|fecha|alquil|casita|precio|tarifa|libre|estad[ií]a|noches|cuanto sale|cuanto cuesta|semana|quincena)/;
 
 
   const envT = k => String(process.env[k] || "").replace(/\\n/g, "\n").trim();
@@ -289,6 +377,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const NO = /^(no|nop|nope|ninguno|ninguna|nada|gracias no|ahora no|no gracias|sin)\b/;
   function interpretar(step, low, d, r) {
     if (!low) return "";
+    if (d.sugerida && (step === "inicio" || step === "fechas" || step === "alternativas")) { if (SI.test(low)) return "fe_si"; if (NO.test(low)) return "fe_otras"; }
     switch (step) {
       case "fotos": return NO.test(low) ? "fotos_no" : (SI.test(low) || /foto|ver|mostr/.test(low)) ? "fotos_si" : "";
       case "mascota": case "m_mas":
@@ -326,8 +415,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   async function reintento(to, s) {
     s.errPaso = s.errPaso === s.step ? (s.errN || 0) : 0;
     s.errN = s.errPaso + 1; s.errPaso = s.step;
-    await text(to, AYUDA[s.step] || "No te entendí del todo 🙏");
-    await preguntar(to, s);
+    // Una sola cosa por vez: en fechas la ayuda ya es la pregunta; en los demás pasos se repite solo la pregunta.
+    if (s.step === "fechas") await text(to, AYUDA.fechas);
+    else await preguntar(to, s);
     if (s.errN >= 2) await buttons(to, "Si preferís, te atiende una persona del equipo 🙌", [["humano", "Hablar con alguien"], ["reiniciar", "Empezar de nuevo"]]);
   }
 
@@ -566,19 +656,50 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         if (s.step === "inicio") {
           if (id === "faq_menu" || (!id && FAQ_MENU.test(low))) { await menuFaq(from); break; }
           const f = id.startsWith("faq_") ? FAQ.find(x => x.id === id)
-            : (!id && !reinicio && !INTENCION.test(low) && !parseDates(txt)) ? FAQ.find(x => x.re.test(low)) : null;
+            : (!id && !reinicio && !INTENCION.test(low) && !parseDates(txt) && !d.pendSalida && !d.pendMes) ? FAQ.find(x => x.re.test(low)) : null;
           if (f) { await responderFaq(from, f); break; }
         }
-        const p = parseDates(txt);
-        if (p && p.error) { await text(from, "Esa fecha ya pasó 🙂 ¿Para qué fechas buscás? Escribilas así: *3 al 12 de diciembre*."); break; }
+        if (d.sugerida && (id === "fe_si" || id === "fe_otras")) {
+          const sg = d.sugerida; delete d.sugerida;
+          if (id === "fe_otras") { s.step = "fechas"; await preguntar(from, s); break; }
+          d.entrada = sg.entrada; d.salida = sg.salida;
+          const nn = Math.round((new Date(sg.salida) - new Date(sg.entrada)) / 86400000);
+          await text(from, "Anoto: *" + fmtLargo(sg.entrada) + " al " + fmtLargo(sg.salida) + "* (" + nn + " noches).");
+          await calcular(from, s); break;
+        }
+        const abierto = s.step !== "inicio" || INTENCION.test(low) || !!d.pendSalida || !!d.pendMes;
+        let p = (d.pendSalida || d.pendMes) ? completar(d, txt) : null;
+        if (p) { delete d.pendSalida; delete d.pendMes; }
+        else if (!(d.pendSalida || d.pendMes) || !FAQ_MENU.test(low)) {
+          const q = entenderFechas(txt, abierto);
+          if (q && q.sugerida) {
+            d.sugerida = q.sugerida; delete d.pendSalida; delete d.pendMes;
+            if (s.step === "inicio") { s.step = "fechas"; await text(from, "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️"); }
+            const nn = Math.round((new Date(q.sugerida.salida) - new Date(q.sugerida.entrada)) / 86400000);
+            await buttons(from, "📅 Para *" + q.sugerida.nombre + "* te propongo del *" + fmtLargo(q.sugerida.entrada) + " al " + fmtLargo(q.sugerida.salida) + "* (" + nn + " noches). ¿Te sirven esas fechas?\nSi querés otras, escribilas, por ejemplo *23 al 28 de diciembre*.", [["fe_si", "Sí, esas fechas"], ["fe_otras", "Otras fechas"]]);
+            break;
+          }
+          if (q && (q.pendSalida || q.pendMes)) {
+            if (q.pendSalida) { d.pendSalida = q.pendSalida; delete d.pendMes; } else { d.pendMes = q.pendMes; delete d.pendSalida; }
+            if (s.step === "inicio") { s.step = "fechas"; await text(from, "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️"); }
+            await text(from, q.pendSalida
+              ? "Perfecto, llegan el *" + fmtLargo(q.pendSalida) + "*. ¿Hasta qué día se quedan? Podés decirme el día de salida (ej. *12 de febrero*) o cuántas noches (ej. *5 noches*)."
+              : "¿De qué *mes* es? Por ejemplo: *febrero*.");
+            break;
+          }
+          p = q;
+        }
+        if (p && p.error) { await text(from, "Esa fecha ya pasó 🙂 ¿Para qué fechas buscás? Escribilas así: *3 al 12 de diciembre*."); delete d.pendSalida; delete d.pendMes; break; }
         if (p) {
           const saludo = s.step === "inicio";
+          delete d.pendSalida; delete d.pendMes; delete d.sugerida;
           d.entrada = p.entrada; d.salida = p.salida;
-          await text(from, (saludo ? "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️\n" : "") + "Anoto: *" + fmtLargo(p.entrada) + " al " + fmtLargo(p.salida) + "*.");
+          const nn = Math.round((new Date(p.salida) - new Date(p.entrada)) / 86400000);
+          await text(from, (saludo ? "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️\n" : "") + "Anoto: *" + fmtLargo(p.entrada) + " al " + fmtLargo(p.salida) + "* (" + nn + (nn === 1 ? " noche" : " noches") + ").");
           await calcular(from, s);
         } else if (s.step === "inicio") {
           if (id === "consultar" || reinicio || INTENCION.test(low)) {
-            await text(from, "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️\nTe ayudo a reservar en pocos pasos: 1) fechas, 2) casa disponible, 3) cantidad de personas, 4) precio y reserva. Respondé tocando los botones o escribiendo. Si en algún momento querés hablar con una persona, escribí *hablar con alguien*.");
+            await text(from, "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️");
             s.step = "fechas"; await preguntar(from, s);
           } else if (process.env.WA_SALUDO !== "no") {
             await buttons(from, "¡Hola! Soy el asistente de *Casitas Atlántida* 🏖️ ¿En qué te ayudo?", [["consultar", "Consultar fechas"], ["faq_menu", "Preguntas frecuentes"], ["humano", "Hablar con alguien"]]);
