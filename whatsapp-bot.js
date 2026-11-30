@@ -416,12 +416,129 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     addLead({ tipo: "humano", cliente: to, d: s.d });
   }
 
+  /* ---------- registro de reservas que cargás vos + avisos diarios ---------- */
+  const RES_FILE = path.join(DATA_DIR, "wa-reservas.json");
+  const leerRes = () => { try { return JSON.parse(fs.readFileSync(RES_FILE, "utf-8")); } catch (e) { return []; } };
+  const guardarRes = a => { try { fs.writeFileSync(RES_FILE, JSON.stringify(a, null, 2)); } catch (e) { console.error("[wa] no se pudo guardar reservas", e.message); } };
+  const hoyUY = () => new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10); // Uruguay = UTC-3
+  const horaUY = () => new Date(Date.now() - 3 * 3600 * 1000).getUTCHours();
+
+  // Una sola fecha: 3/2/27, 03-02-2027, "3 de febrero 2027", "sábado 3 feb". Sin año: la próxima que venga.
+  function parseUna(raw) {
+    const t = norm(String(raw || "")), hoy = hoyUY(), yHoy = +hoy.slice(0, 4);
+    let d, m, y = null, x = t.match(/(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?/);
+    if (x) { d = +x[1]; m = +x[2]; y = x[3] ? +x[3] : null; }
+    else {
+      x = t.match(new RegExp("(\\d{1,2})(?:\\s*de)?\\s*(" + MON + ")(?:\\s*(?:de|del)?\\s*(\\d{2,4}))?"));
+      if (!x) return null;
+      d = +x[1]; m = MESES[x[2]]; y = x[3] ? +x[3] : null;
+    }
+    if (y && y < 100) y += 2000;
+    let ya = y || yHoy;
+    if (!valid(ya, m, d)) return null;
+    let k = key(ya, m, d);
+    if (!y && k < hoy) { ya++; if (!valid(ya, m, d)) return null; k = key(ya, m, d); }
+    return k;
+  }
+  function telUY(raw) {
+    let n = String(raw || "").replace(/\D/g, "");
+    if (!n) return "";
+    if (n.startsWith("00")) n = n.slice(2);
+    if (n.startsWith("0")) n = n.slice(1);
+    if (n.length === 8 && n.startsWith("9")) n = "598" + n;
+    return n;
+  }
+  const linea = (t, etiqueta) => { const m = String(t).match(new RegExp("^[^\\n]*?" + etiqueta + "[^\\S\\n]*:[^\\S\\n]*([^\\n]*)", "im")); return m ? m[1].trim() : ""; };
+
+  // Lo que escribís vos al bot: la confirmación pegada + "Cliente: nombre teléfono"
+  async function handleDueno(txt) {
+    const low = norm(txt);
+    const enviar = m => text(OWNER, m);
+    if (/^\/?bot\s+\S+/.test(low)) {
+      const n = telUY(txt.replace(/^\/?bot/i, ""));
+      if (n) { sessions[n] = { step: "inicio", d: {}, ts: Date.now() }; save(); return enviar("🤖 Listo: el asistente vuelve a atender a +" + n + "."); }
+    }
+    if (/^\/?(reservas|proximas|agenda)$/.test(low)) {
+      const hoy = hoyUY(), a = leerRes().filter(r => r.salida >= hoy).sort((x, y) => x.entrada.localeCompare(y.entrada)).slice(0, 12);
+      if (!a.length) return enviar("No tengo reservas próximas registradas.");
+      return enviar("📋 *Próximas reservas*\n" + a.map(r => "• " + fmt(r.entrada) + " → " + fmt(r.salida) + " · Casa " + r.casas.join("+") + " · " + (r.cliente || "s/nombre") + (r.total ? " · " + r.total : "")).join("\n"));
+    }
+    if (/detalles de la reserva/.test(low)) return registrarReserva(txt, enviar);
+    return enviar("👋 Hola. Para *registrar una reserva*, pegá acá los detalles que le mandaste al cliente y agregá una línea:\n*Cliente: Nombre 099123456*\n\nOtros comandos:\n• *reservas* → próximas reservas\n• *bot 099123456* → el asistente vuelve a atender a ese cliente");
+  }
+  async function registrarReserva(txt, enviar) {
+    const casaTxt = linea(txt, "casas?"), entTxt = linea(txt, "entrada"), salTxt = linea(txt, "salida"), total = linea(txt, "total").replace(/\s*\(.*$/, "");
+    const cli = linea(txt, "cliente");
+    const casas = [...new Set((casaTxt.match(/\d/g) || []).map(Number))].filter(n => n >= 1 && n <= 4);
+    const entrada = parseUna(entTxt.split(/[–—]| - /)[0]), salida = parseUna(salTxt.split(/[–—]| - /)[0]);
+    const tel = telUY(cli.replace(/[^\d+()\s-]/g, " ").trim().match(/[\d+][\d\s()-]{6,}/) ? cli.match(/[\d+][\d\s()-]{6,}/)[0] : "");
+    const nombre = cli.replace(/[\d+()-]{1,}[\d\s()-]*/g, "").replace(/\s+/g, " ").trim();
+    const faltan = [];
+    if (!casas.length) faltan.push("la *casa* (ej. 🏠 Casa: 2)");
+    if (!entrada) faltan.push("la *fecha de entrada* (ej. 📅 Entrada: 3/2/2027)");
+    if (!salida) faltan.push("la *fecha de salida*");
+    if (entrada && salida && salida <= entrada) faltan.push("fechas válidas (la salida es anterior a la entrada)");
+    if (!cli) faltan.push("la línea *Cliente: Nombre 099123456*");
+    else if (!tel) faltan.push("el *teléfono* del cliente en esa línea");
+    if (faltan.length) return enviar("⚠️ No registré nada. Me falta entender:\n• " + faltan.join("\n• ") + "\n\nCorregilo y mandámelo de nuevo.");
+    // ¿ya estaba?
+    const arr = leerRes();
+    const dup = arr.find(r => r.telefono === tel && r.entrada === entrada && r.salida === salida);
+    // ¿hay choque con otra reserva?
+    let aviso = "";
+    try {
+      const r2 = await disp(entrada, salida, 0);
+      const ocup = casas.filter(id => { const c = (r2.casas || []).find(x => x.id === id); return c && !c.libre; });
+      if (ocup.length && !dup) aviso = "\n⚠️ Ojo: Casa " + ocup.join(" y ") + " ya figuraba ocupada en esas fechas (puede ser que ya la hubieras bloqueado). Revisá que no se superponga con otra reserva.";
+    } catch (e) {}
+    const reg = { id: dup ? dup.id : Date.now().toString(36), casas, entrada, salida, total, cliente: nombre || tel, telefono: tel, origen: "cargada por el dueño", creada: dup ? dup.creada : new Date().toISOString() };
+    if (dup) arr[arr.indexOf(dup)] = reg; else arr.push(reg);
+    guardarRes(arr);
+    try { casas.forEach(id => bloquearFechas(id, entrada, salida)); } catch (e) { aviso += "\n⚠️ No pude bloquear las fechas automáticamente."; }
+    const noches = Math.round((new Date(salida) - new Date(entrada)) / 86400000);
+    return enviar((dup ? "♻️ Ya la tenía: la actualicé." : "✅ *Reserva registrada*") + "\n🏠 Casa " + casas.join(" y ") + "\n📅 " + fmtLargo(entrada) + " → " + fmtLargo(salida) + " (" + noches + " noches)" + (total ? "\n💰 " + total : "") + "\n👤 " + reg.cliente + " (+" + tel + ")\n\nFechas bloqueadas. Te aviso la mañana de la llegada y de la salida. 🔔" + aviso);
+  }
+  function resumenDelDia(forzar) {
+    const hoy = hoyUY(), man = dia(hoy, 1), res = leerRes();
+    const wa = r => "https://wa.me/" + r.telefono;
+    const lin = r => "• " + r.cliente + " (Casa " + r.casas.join("+") + ")" + (r.total ? " · " + r.total : "") + "\n  " + wa(r);
+    const llegan = res.filter(r => r.entrada === hoy), van = res.filter(r => r.salida === hoy), manana = res.filter(r => r.entrada === man);
+    let leads = []; try { leads = JSON.parse(fs.readFileSync(LEADS_FILE, "utf-8")); } catch (e) {}
+    const desde = Date.now() - 24 * 3600 * 1000, ult = leads.filter(l => Date.parse(l.fecha) >= desde);
+    const q = t => new Set(ult.filter(l => l.tipo === t).map(l => l.cliente)).size;
+    const L = [];
+    if (llegan.length) L.push("🟢 *Hoy llegan*", ...llegan.map(lin));
+    if (van.length) L.push("🔴 *Hoy se van*", ...van.map(lin));
+    if (manana.length) L.push("🕑 *Mañana llegan*", ...manana.map(lin));
+    const a = q("reservar"), b = q("humano"), c = q("documentacion");
+    if (a || b || c) L.push("📊 Últimas 24 h: " + a + " quisieron reservar, " + c + " mandaron documentación, " + b + " pidieron hablar con vos.");
+    if (!L.length) return forzar ? "Sin movimientos hoy: no hay llegadas ni salidas, ni consultas nuevas." : "";
+    return L.join("\n");
+  }
+  async function enviarResumen(forzar) {
+    const m = resumenDelDia(forzar);
+    if (!m) return false;
+    await notificar("Casitas: resumen de hoy", m);
+    return true;
+  }
+  const RES_DIA_FILE = path.join(DATA_DIR, "wa-resumen-dia.txt");
+  async function revisarResumenDiario() {
+    try {
+      const hoy = hoyUY();
+      let ultimo = ""; try { ultimo = fs.readFileSync(RES_DIA_FILE, "utf-8").trim(); } catch (e) {}
+      if (ultimo === hoy || horaUY() < 9) return;
+      fs.writeFileSync(RES_DIA_FILE, hoy);
+      await enviarResumen(false);
+    } catch (e) { console.error("[wa] resumen diario", e.message); }
+  }
+
   async function handle(from, input) {
     const now = Date.now();
     let s = sessions[from];
     if (!s || now - s.ts > 48 * 3600 * 1000) s = sessions[from] = { step: "inicio", d: {}, ts: now };
     s.ts = now;
     const txt = (input.text || "").trim(), low = norm(txt); let id = input.id || "";
+    if (OWNER && from === OWNER) { if (input.text) await handleDueno(input.text); else await text(OWNER, "Mandame el texto de los detalles de la reserva (no fotos ni audios) para registrarla."); return; }
     if (IGNORAR.has(from)) return;
 
     let reinicio = false;
@@ -640,6 +757,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           for (const m of ((ch.value || {}).message_echoes || [])) {
             const to = String(m.to || "").replace(/\D/g, "");
             if (!to) continue;
+            const eco = norm(String((m.text && m.text.body) || "")).trim();
+            if (/^\/bot$/.test(eco)) { sessions[to] = { step: "inicio", d: {}, ts: Date.now() }; console.log("[wa] /bot: el asistente vuelve a atender a", to); continue; }
             sessions[to] = { step: "humano", d: {}, ts: Date.now() };
             console.log("[wa] respondiste vos a", to, "- el asistente se silencia con ese cliente");
           }
@@ -684,6 +803,29 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     res.type("application/json").send(JSON.stringify(out, null, 2));
   });
 
+  // Registro de reservas desde la página /registrar (misma lógica que el chat del dueño)
+  app.post("/api/admin/reservas", checkAuth, async (req, res) => {
+    const b = req.body || {};
+    const texto = String(b.texto || "").slice(0, 5000);
+    const tel = String(b.telefono || "").slice(0, 40), nom = String(b.nombre || "").slice(0, 80);
+    if (!/detalles de la reserva/i.test(texto)) return res.json({ ok: false, mensaje: "Pegá el mensaje de detalles de la reserva completo (el que dice DETALLES DE LA RESERVA)." });
+    let out = "";
+    await registrarReserva(texto + "\nCliente: " + nom + " " + tel, async m => { out = m; });
+    res.json({ ok: /Reserva registrada|Ya la tenía/.test(out), mensaje: out.replace(/\*/g, "") });
+  });
+  app.get("/api/admin/reservas", checkAuth, (req, res) => {
+    const hoy = hoyUY();
+    res.json(leerRes().filter(r => r.salida >= hoy).sort((x, y) => x.entrada.localeCompare(y.entrada)));
+  });
+  // Para disparar el resumen a mano o desde un servicio externo que despierte el servidor cada mañana:
+  // /wa-resumen?clave=TU_WA_VERIFY_TOKEN  (agregá &forzar=1 para recibirlo aunque ya se haya enviado hoy)
+  app.get("/wa-resumen", async (req, res) => {
+    if (!VERIFY || req.query.clave !== VERIFY) return res.status(403).type("text/plain").send("Clave incorrecta.");
+    if (req.query.forzar) { const ok = await enviarResumen(true); return res.type("text/plain").send(ok ? "Resumen enviado." : "Nada para enviar."); }
+    await revisarResumenDiario();
+    res.type("text/plain").send("Revisado.");
+  });
+  setInterval(revisarResumenDiario, 10 * 60 * 1000);
   app.get("/wa-confirmar", async (req, res) => {
     res.set("X-Robots-Tag", "noindex");
     const pag = (t, m) => res.type("html").send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:18px/1.5 -apple-system,sans-serif;max-width:520px;margin:48px auto;padding:0 20px"><h2>' + t + "</h2><p>" + m + "</p></body>");
