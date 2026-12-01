@@ -16,6 +16,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { AsyncLocalStorage } = require("async_hooks");
+const IDIOMAS = require("./whatsapp-idiomas");
 const phoneCtx = new AsyncLocalStorage(); // número de WhatsApp que recibió el mensaje (se responde desde el mismo)
 
 module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR, PORT, checkAuth, today, external }) {
@@ -57,21 +58,23 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (!r.ok) console.error("[wa] error al enviar desde", phoneCtx.getStore() || PHONE_ID, r.status, (await r.text()).slice(0, 300));
     } catch (e) { console.error("[wa] fallo de red", e.message); }
   }
-  const text = (to, body) => send({ to, type: "text", text: { body: cut(body, 3900), preview_url: true } });
+  const LANG = to => { const x = sessions && sessions[to]; return (x && x.lang) || "es"; };
+  const tr = (to, t) => IDIOMAS.traducir(t, LANG(to));
+  const text = (to, body) => send({ to, type: "text", text: { body: cut(tr(to, body), 3900), preview_url: true } });
   const buttons = (to, body, btns) => send({
     to, type: "interactive",
     interactive: {
-      type: "button", body: { text: cut(body, 1000) },
-      action: { buttons: btns.slice(0, 3).map(b => ({ type: "reply", reply: { id: b[0], title: cut(b[1], 20) } })) },
+      type: "button", body: { text: cut(tr(to, body), 1000) },
+      action: { buttons: btns.slice(0, 3).map(b => ({ type: "reply", reply: { id: b[0], title: cut(tr(to, b[1]), 20) } })) },
     },
   });
   const list = (to, body, btnText, rows) => send({
     to, type: "interactive",
     interactive: {
-      type: "list", body: { text: cut(body, 1000) },
+      type: "list", body: { text: cut(tr(to, body), 1000) },
       action: {
-        button: cut(btnText, 20),
-        sections: [{ title: "Opciones", rows: rows.slice(0, 10).map(r => ({ id: r[0], title: cut(r[1], 24), description: r[2] ? cut(r[2], 72) : undefined })) }],
+        button: cut(tr(to, btnText), 20),
+        sections: [{ title: tr(to, "Opciones"), rows: rows.slice(0, 10).map(r => ({ id: r[0], title: cut(tr(to, r[1]), 24), description: r[2] ? cut(tr(to, r[2]), 72) : undefined })) }],
       },
     },
   });
@@ -85,7 +88,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const key = (y, m, d) => y + "-" + pad(m) + "-" + pad(d);
   const MES_CORTO = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
   const fmt = k => { const [, m, d] = k.split("-").map(Number); return d + " " + MES_CORTO[m]; };
-  const fmtLargo = k => { const [y, m, d] = k.split("-").map(Number); return d + " " + MES_CORTO[m] + " " + y; };
+  const fmtLargo = k => { if (!k) return "?"; const [y, m, d] = k.split("-").map(Number); return d + " " + MES_CORTO[m] + " " + y; };
 
   function parseDates(raw) {
     let t = norm(raw).replace(/[,;]/g, " ");
@@ -699,7 +702,13 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     let s = sessions[from];
     if (!s || now - s.ts > 48 * 3600 * 1000) s = sessions[from] = { step: "inicio", d: {}, ts: now };
     s.ts = now;
-    const txt = (input.text || "").trim(), low = norm(txt); let id = input.id || "";
+    let txt = (input.text || "").trim(); let id = input.id || "";
+    if (!(OWNER && from === OWNER) && txt && !id) {
+      const det = IDIOMAS.detectar(txt);
+      if (det && det !== s.lang) s.lang = det; else if (!s.lang) s.lang = "es";
+      txt = IDIOMAS.aEspanol(txt, s.lang);
+    }
+    const low = norm(txt);
     if (OWNER && from === OWNER) { if (input.text) await handleDueno(input.text); else await text(OWNER, "Mandame el texto de los detalles de la reserva (no fotos ni audios) para registrarla."); return; }
     if (IGNORAR.has(from)) return;
 
