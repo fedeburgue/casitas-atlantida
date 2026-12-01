@@ -251,6 +251,18 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const dia = (k, n) => { const d = new Date(k + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const casasIds = d => (d.casas && d.casas.length ? d.casas : [d.casa]);
   const numCasa = n => (String(n || "").match(/\d+/) || [String(n)])[0];
+  // Deja la reserva confirmada por el asistente en la misma lista que las que cargás a mano (recordatorios, resumen diario)
+  function registrarDesdeBot(d, tel) {
+    try {
+      const K = d.multi > 1 ? d.multi : 1, r = d.r || {};
+      const arr = leerRes();
+      if (arr.some(x => x.telefono === tel && x.entrada === d.entrada && x.salida === d.salida)) return;
+      arr.push({ id: Date.now().toString(36), casas: casasIds(d), entrada: d.entrada, salida: d.salida,
+        total: r.precioTotal ? "USD " + (r.precioTotal.usd * K) : "", cliente: "+" + tel, telefono: tel,
+        personas: d.personas || null, origen: "asistente de WhatsApp", creada: new Date().toISOString() });
+      guardarRes(arr);
+    } catch (e) { console.error("[wa] no se pudo registrar la reserva", e.message); }
+  }
   function bloquearTodas(d) { casasIds(d).forEach(id => bloquearFechas(id, d.entrada, d.salida)); }
   function bloquearFechas(casaId, entrada, salida) {
     const cfg = readConfig();
@@ -612,6 +624,64 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     return true;
   }
   const RES_DIA_FILE = path.join(DATA_DIR, "wa-resumen-dia.txt");
+  /* ---------- instrucciones de acceso: mensaje listo para enviar con un toque ---------- */
+  // Los datos privados (claves, wifi, videos) viven en la variable de Render WA_ACCESO (JSON), nunca en el código.
+  let ACCESO = {};
+  try { ACCESO = JSON.parse(process.env.WA_ACCESO || "{}"); } catch (e) { console.error("[wa] WA_ACCESO no es un JSON válido"); }
+  const CLAVES_ANTES = String(process.env.WA_CLAVES_ANTES || "").toLowerCase() === "si";
+  const DIAS_SEM = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+  const MESES_L = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const fechaLinda = k => { const [y, m, d] = k.split("-").map(Number); return DIAS_SEM[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] + " " + d + " de " + MESES_L[m]; };
+  const primerNombre = c => { const n = String(c || "").trim(); return !n || n.startsWith("+") || /^\d/.test(n) ? "" : n.split(/\s+/)[0]; };
+  const ALARMA = {
+    ctrl12: "🔔 *Alarma*\n• *Para entrar:* frente a la puerta principal, presioná *una vez* el botón del medio del control. Cuando la *luz roja* junto a la puerta se apague, la alarma está desactivada y ya podés ingresar.\n• *Al salir:* cerrá todas las aberturas y la puerta principal, presioná *una vez* el botón del medio y fijate que se *encienda la luz roja* junto a la puerta.",
+    casa3: "🔔 *Alarma*\n• *Para entrar:* presioná *una vez* el botón del medio del control (candado abierto 🔓). Vas a escuchar un sonido como de *pajarito* dentro de la casa: la alarma quedó desactivada.\n• *Al salir:* cerrá todas las aberturas y presioná el botón de arriba del control (candado cerrado 🔒). Vas a escuchar un *doble chiflido de pajarito*: alarma activada.",
+    casa4: "🔔 *Alarma*\n• *Para entrar:* al ingresar tenés *20 segundos* para colocar la clave en el teclado. Solo la clave y listo.\n• *Al salir:* mismo procedimiento, con un conteo de *20 segundos* para salir de la casa.",
+  };
+  function bloqueCasa(id, tipo, conClaves) {
+    const a = ACCESO[String(id)] || {}, L = [];
+    const claveAlarma = a.alarma ? "\n🔐 *Clave de alarma:* " + a.alarma : "";
+    if (tipo === "A") {
+      const vid = envT("WA_VIDEO_CASA" + id) || a.video; L.push(vid ? "🎥 *Cómo acceder a la casa* (mirá este video):\n" + vid : "🎥 *Cómo acceder a la casa:* a continuación te envío un video 👇");
+      L.push(id === 3 ? ALARMA.casa3 : id === 4 ? ALARMA.casa4 : ALARMA.ctrl12);
+      if (conClaves) L.push(accesoClaves(id, a));
+    } else L.push(accesoClaves(id, a));
+    return L.filter(Boolean).join("\n\n");
+  }
+  function accesoClaves(id, a) {
+    const L = [];
+    if (id === 1 || id === 2) { if (a.candado) L.push("🔑 *Portón lateral:* candado con código *" + a.candado + "*"); }
+    else if (a.caja) L.push("🔑 *Caja de seguridad* (llaves): código *" + a.caja + "*");
+    if (a.alarma) L.push("🔐 *Clave de alarma:* *" + a.alarma + "*");
+    return L.join("\n");
+  }
+  function mensajeAcceso(r, tipo) {
+    const nombre = primerNombre(r.cliente), casas = r.casas || [];
+    if (!casas.some(id => ACCESO[String(id)])) return "";
+    const wifi = ACCESO.wifi && ACCESO.wifi.clave ? "📶 *Wifi*\nUsuario: *" + ACCESO.wifi.usuario + "*\nContraseña: *" + ACCESO.wifi.clave + "*" : "";
+    const porCasa = casas.map(id => (casas.length > 1 ? "🏠 *Casa " + id + "*\n" : "") + bloqueCasa(id, tipo, tipo === "A" && CLAVES_ANTES)).join("\n\n");
+    const seg = "⚠️ *Importante:* antes de entrar a la casa desactivá la alarma, y al salir activala, para garantizar tu seguridad y la nuestra.";
+    if (tipo === "A") {
+      return ["¡Hola" + (nombre ? " " + nombre : "") + "! 👋 Tu llegada a *Casitas Atlántida* es el *" + fechaLinda(r.entrada) + "* 🏡", "Te dejo todo lo que necesitás para ingresar sin problemas:", porCasa, wifi, seg,
+        "🕑 Check-in desde las 14:00 h.", (CLAVES_ANTES ? "" : "🔑 El día de tu llegada te envío por acá los códigos de acceso."), "¡Cualquier duda me escribís! 🌴"].filter(Boolean).join("\n\n");
+    }
+    return ["¡Hola" + (nombre ? " " + nombre : "") + "! 🎉 Hoy es el día: ¡bienvenidos a *Casitas Atlántida*! 🏖️", "Estos son los códigos de acceso:", porCasa, seg, "¡Que disfruten la estadía! Cualquier cosa me escribís por acá. 🌴"].filter(Boolean).join("\n\n");
+  }
+  const firmaEnv = (id, t) => crypto.createHmac("sha256", VERIFY || "sin-clave").update("enviar:" + id + ":" + t).digest("hex").slice(0, 24);
+  const urlEnviar = (id, t) => SITE + "/wa-enviar?r=" + id + "&t=" + t + "&k=" + firmaEnv(id, t);
+  // Si no hay link de video cargado, el video lo adjuntás vos a mano después del mensaje: el aviso te lo recuerda
+  const videoManual = r => { const f = (r.casas || []).filter(id => !(envT("WA_VIDEO_CASA" + id) || (ACCESO[String(id)] || {}).video)); return f.length ? "\n🎥 Después adjuntá el video de la Casa " + f.join(" y de la Casa ") + "." : ""; };
+  async function recordatoriosAcceso() {
+    const hoy = hoyUY(), en3 = dia(hoy, 3), res = leerRes();
+    for (const r of res) {
+      if (!r.telefono) continue;
+      if (r.entrada === en3 && mensajeAcceso(r, "A"))
+        await notificar("Instrucciones de acceso: en 3 días", "En 3 días llega " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para abrir WhatsApp con el mensaje listo y apretá Enviar." + videoManual(r), urlEnviar(r.id, "A"));
+      if (r.entrada === hoy && !CLAVES_ANTES && mensajeAcceso(r, "B"))
+        await notificar("Códigos de acceso: llegan hoy", "Hoy llega " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para enviarle los códigos de acceso.", urlEnviar(r.id, "B"));
+    }
+  }
+
   async function revisarResumenDiario() {
     try {
       const hoy = hoyUY();
@@ -619,6 +689,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (ultimo === hoy || horaUY() < 9) return;
       fs.writeFileSync(RES_DIA_FILE, hoy);
       await enviarResumen(false);
+      await recordatoriosAcceso();
     } catch (e) { console.error("[wa] resumen diario", e.message); }
   }
 
@@ -842,7 +913,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           else await avisarDueno("⚠️ REVISAR: llegaron comprobante y documento pero la casa figura ocupada en esas fechas.\n" + resumen(s, from), "https://wa.me/" + from, "Revisar reserva");
         } else {
           await text(from, detallesReserva(d));
-          try { bloquearTodas(d); } catch (e) { console.error("[wa] no se pudieron bloquear las fechas", e.message); }
+          try { bloquearTodas(d); registrarDesdeBot(d, from); } catch (e) { console.error("[wa] no se pudieron bloquear las fechas", e.message); }
           const cf = leerConf(); cf[from + ":" + d.entrada + ":" + d.salida] = new Date().toISOString();
           try { fs.writeFileSync(CONF_FILE, JSON.stringify(cf)); } catch (e) {}
           await avisarDueno("✅ RESERVA CONFIRMADA y fechas bloqueadas (Airbnb las toma en su próxima sincronización). Verificá el pago.\n" + resumen(s, from), "https://wa.me/" + from, "Reserva confirmada");
@@ -924,6 +995,17 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     res.type("application/json").send(JSON.stringify(out, null, 2));
   });
 
+  // Abre WhatsApp con el mensaje de acceso ya escrito (enlace firmado, solo para vos)
+  app.get("/wa-enviar", (req, res) => {
+    const id = String(req.query.r || ""), t = req.query.t === "B" ? "B" : "A", k = String(req.query.k || "");
+    const ok = k.length === 24 && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(firmaEnv(id, t)));
+    if (!ok) return res.status(403).type("text/plain").send("Enlace no válido.");
+    const r = leerRes().find(x => x.id === id);
+    if (!r || !r.telefono) return res.status(404).type("text/plain").send("No encontré esa reserva.");
+    const msg = mensajeAcceso(r, t);
+    if (!msg) return res.status(404).type("text/plain").send("Faltan cargar los datos de acceso de esa casa (variable WA_ACCESO en Render).");
+    res.redirect(302, "https://wa.me/" + r.telefono + "?text=" + encodeURIComponent(msg));
+  });
   // Registro de reservas desde la página /registrar (misma lógica que el chat del dueño)
   app.post("/api/admin/reservas", checkAuth, async (req, res) => {
     const b = req.body || {};
@@ -936,13 +1018,15 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   });
   app.get("/api/admin/reservas", checkAuth, (req, res) => {
     const hoy = hoyUY();
-    res.json(leerRes().filter(r => r.salida >= hoy).sort((x, y) => x.entrada.localeCompare(y.entrada)));
+    res.json(leerRes().filter(r => r.salida >= hoy).sort((x, y) => x.entrada.localeCompare(y.entrada)).map(r => Object.assign({}, r, {
+      enlaceA: mensajeAcceso(r, "A") ? urlEnviar(r.id, "A") : "", enlaceB: !CLAVES_ANTES && mensajeAcceso(r, "B") ? urlEnviar(r.id, "B") : "",
+    })));
   });
   // Para disparar el resumen a mano o desde un servicio externo que despierte el servidor cada mañana:
   // /wa-resumen?clave=TU_WA_VERIFY_TOKEN  (agregá &forzar=1 para recibirlo aunque ya se haya enviado hoy)
   app.get("/wa-resumen", async (req, res) => {
     if (!VERIFY || req.query.clave !== VERIFY) return res.status(403).type("text/plain").send("Clave incorrecta.");
-    if (req.query.forzar) { const ok = await enviarResumen(true); return res.type("text/plain").send(ok ? "Resumen enviado." : "Nada para enviar."); }
+    if (req.query.forzar) { const ok = await enviarResumen(true); await recordatoriosAcceso(); return res.type("text/plain").send(ok ? "Resumen enviado." : "Nada para enviar."); }
     await revisarResumenDiario();
     res.type("text/plain").send("Revisado.");
   });
@@ -962,7 +1046,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       const r2 = await disp(d.entrada, d.salida, d.personas);
       if (!casasIds(d).every(id => { const c2 = (r2.casas || []).find(x => x.id === id); return !!(c2 && c2.libre); })) return pag("Ojo: la casa figura ocupada ⚠️", "Esas fechas ya están ocupadas en tu calendario (en alguna de las casas). No confirmé nada. Revisalo antes de avisarle al cliente.");
     } catch (e) {}
-    try { bloquearTodas(d); } catch (e) { return pag("No pude bloquear las fechas", "Probá de nuevo en un rato."); }
+    try { bloquearTodas(d); registrarDesdeBot(d, c); } catch (e) { return pag("No pude bloquear las fechas", "Probá de nuevo en un rato."); }
     await phoneCtx.run(lead.phoneId || PHONE_ID, () => text(c, detallesReserva(d)));
     cf[clave] = new Date().toISOString();
     try { fs.writeFileSync(CONF_FILE, JSON.stringify(cf)); } catch (e) {}
