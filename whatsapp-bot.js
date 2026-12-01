@@ -18,7 +18,7 @@ const crypto = require("crypto");
 const { AsyncLocalStorage } = require("async_hooks");
 const phoneCtx = new AsyncLocalStorage(); // número de WhatsApp que recibió el mensaje (se responde desde el mismo)
 
-module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR, PORT, checkAuth, today }) {
+module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR, PORT, checkAuth, today, external }) {
   const TOKEN = process.env.WA_TOKEN || "";
   const PHONE_ID = process.env.WA_PHONE_ID || "";
   const VERIFY = process.env.WA_VERIFY_TOKEN || "";
@@ -259,7 +259,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (arr.some(x => x.telefono === tel && x.entrada === d.entrada && x.salida === d.salida)) return;
       arr.push({ id: Date.now().toString(36), casas: casasIds(d), entrada: d.entrada, salida: d.salida,
         total: r.precioTotal ? "USD " + (r.precioTotal.usd * K) : "", cliente: "+" + tel, telefono: tel,
-        personas: d.personas || null, origen: "asistente de WhatsApp", creada: new Date().toISOString() });
+        personas: d.personas || null, origen: "asistente de WhatsApp", plataforma: "WHATS", autoElec: d.carga === "si" ? "si" : "no", sillas: d.playa === "si" ? "si" : "no",
+        obs: [d.mascota === "una" ? "mascota" : "", d.excepcion ? "4 adultos + menor" : "", d.menores ? d.menores + " menores/bebés" : ""].filter(Boolean).join(", "), creada: new Date().toISOString() });
       guardarRes(arr);
     } catch (e) { console.error("[wa] no se pudo registrar la reserva", e.message); }
   }
@@ -1016,6 +1017,119 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     await registrarReserva(texto + "\nCliente: " + nom + " " + tel, async m => { out = m; });
     res.json({ ok: /Reserva registrada|Ya la tenía/.test(out), mensaje: out.replace(/\*/g, "") });
   });
+  /* ---------- reservas: lista unificada, edición y Excel con el formato de tu planilla ---------- */
+  const PREFIJOS = [["598", "URU"], ["54", "ARG"], ["55", "BRA"], ["56", "CHI"], ["595", "PAR"], ["1", "USA"], ["34", "ESP"], ["49", "ALEMANIA"], ["33", "FRA"], ["39", "ITA"], ["44", "UK"], ["57", "COL"], ["51", "PER"], ["52", "MEX"]];
+  const paisDe = tel => { const t = String(tel || ""); const m = PREFIJOS.filter(([p]) => t.startsWith(p)).sort((a, b) => b[0].length - a[0].length)[0]; return m ? m[1] : ""; };
+  function totalNum(t) {
+    const m = String(t || "").match(/\d[\d.,]*/); if (!m) return null;
+    let n = m[0];
+    if (/\.\d{3}(?!\d)/.test(n) && !/,/.test(n)) n = n.replace(/\./g, "");
+    else if (/,\d{3}(?!\d)/.test(n) && !/\./.test(n)) n = n.replace(/,/g, "");
+    else n = n.replace(/,/g, ".");
+    const v = parseFloat(n); return isNaN(v) ? null : v;
+  }
+  const nochesEntre = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
+  // Un registro por casa (si la reserva es de varias casas, el total se reparte en partes iguales)
+  function filasReservas(desde, hasta, conAirbnb) {
+    const res = leerRes(), filas = [];
+    for (const r of res) {
+      if (r.salida < desde || r.entrada > hasta) continue;
+      const tn = totalNum(r.total), K = r.casas.length;
+      r.casas.forEach(c => filas.push({ id: r.id, origen: r.origen || "", casa: c, casas: r.casas, entrada: r.entrada, salida: r.salida, noches: nochesEntre(r.entrada, r.salida),
+        cliente: r.cliente || "", telefono: r.telefono || "", total: tn == null ? null : Math.round(tn / K * 100) / 100, totalTxt: r.total || "", personas: r.personas || null,
+        plataforma: r.plataforma || "WHATS", pais: r.pais || paisDe(r.telefono), ciudad: r.ciudad || "", autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "", editable: true }));
+    }
+    if (conAirbnb && external) {
+      const cfg = readConfig();
+      for (const c of (cfg.casitas || [])) {
+        const ext = ((external[c.id] || {}).dates || []).slice().sort();
+        const propias = res.filter(r => r.casas.includes(c.id));
+        const libres = ext.filter(k => !propias.some(r => r.entrada <= k && k < r.salida));
+        let ini = null, prev = null;
+        const cerrar = () => { if (ini && ini <= hasta && dia(prev, 1) >= desde) filas.push({ id: "", origen: "calendario de Airbnb", casa: c.id, casas: [c.id], entrada: ini, salida: dia(prev, 1), noches: nochesEntre(ini, dia(prev, 1)), cliente: "", telefono: "", total: null, totalTxt: "", plataforma: "AIRBNB", pais: "", ciudad: "", autoElec: "", sillas: "", obs: "", editable: false }); };
+        for (const k of libres) { if (prev && dia(prev, 1) === k) prev = k; else { cerrar(); ini = k; prev = k; } }
+        cerrar();
+      }
+    }
+    return filas.sort((a, b) => a.entrada.localeCompare(b.entrada) || a.casa - b.casa);
+  }
+
+  // --- Excel (.xlsx) sin librerías: mismo orden de columnas y fórmulas que la hoja "Base de Datos" de tu planilla ---
+  const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  function zipStore(files) {
+    const parts = [], cen = []; let off = 0;
+    for (const [name, data] of files) {
+      const nb = Buffer.from(name), db = Buffer.from(data), crc = crc32(db);
+      const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(0, 8); h.writeUInt16LE(0, 10); h.writeUInt16LE(0x21, 12);
+      h.writeUInt32LE(crc, 14); h.writeUInt32LE(db.length, 18); h.writeUInt32LE(db.length, 22); h.writeUInt16LE(nb.length, 26); h.writeUInt16LE(0, 28);
+      parts.push(h, nb, db);
+      const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(0, 10); c.writeUInt16LE(0, 12); c.writeUInt16LE(0x21, 14);
+      c.writeUInt32LE(crc, 16); c.writeUInt32LE(db.length, 20); c.writeUInt32LE(db.length, 24); c.writeUInt16LE(nb.length, 28); c.writeUInt32LE(off, 42);
+      cen.push(c, nb); off += 30 + nb.length + db.length;
+    }
+    const cd = Buffer.concat(cen), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+    return Buffer.concat([...parts, cd, e]);
+  }
+  const esc = v => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const serial = k => Math.round((Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 86400000);
+  function xlsxReservas(filas) {
+    const cell = (ref, v, st) => v === null || v === undefined || v === "" ? "" : typeof v === "number" ? '<c r="' + ref + '"' + (st ? ' s="' + st + '"' : "") + "><v>" + v + "</v></c>"
+      : v.f ? '<c r="' + ref + '"' + (st ? ' s="' + st + '"' : "") + "><f>" + esc(v.f) + "</f></c>" : '<c r="' + ref + '" t="inlineStr"' + (st ? ' s="' + st + '"' : "") + "><is><t>" + esc(v) + "</t></is></c>";
+    const cols = "ABCDEFGHIJKLMNOPQRST".split("");
+    const heads = ["N°", "Huésped principal", "Check-in", "Check-out", "Mes Entrada", "Cant. Noches", "Casa", "Precio/Noche USD", "Comisión USD", "Total USD", "Ganancia USD", "Plataforma", "País", "Depto/Ciudad", "Auto Eléc.", "Sillas/Som.", "Observaciones", "Ganancia UYU", "% Comisión", "Temporada"];
+    const rows = [];
+    rows.push('<row r="1">' + cell("A1", "CASITAS ATLÁNTIDA — reservas para pasar a tu planilla", 2) + "</row>");
+    rows.push('<row r="2">' + cell("A2", "Copiá las filas desde la fila 5 (columnas A a T) y pegalas al final de la hoja 'Base de Datos' de tu planilla. Revisá país, ciudad y precio antes de pegar.") + "</row>");
+    rows.push('<row r="3">' + cell("A3", "📌 COMISIONES:") + cell("B3", 0.15, 4) + cell("C3", { f: "15.5%+3.408%" }, 5) + cell("D3", 0) + "</row>");
+    rows.push('<row r="4">' + heads.map((h, i) => cell(cols[i] + "4", h, 2)).join("") + "</row>");
+    filas.forEach((f, i) => {
+      const r = 5 + i, F = (x, ...a) => ({ f: x });
+      const c = [
+        { f: 'IF(B' + r + '<>"",COUNTA($B$5:B' + r + '),"")' }, f.cliente.startsWith("+") ? "" : f.cliente, serial(f.entrada), serial(f.salida),
+        { f: 'IF(C' + r + '<>"",TEXT(C' + r + ',"Mmm-aa"),"")' }, { f: 'IF(AND(C' + r + '<>"",D' + r + '<>""),D' + r + "-C" + r + ',"")' }, f.casa,
+        f.total == null ? "" : { f: f.total + "/F" + r },
+        { f: 'IF(AND(J' + r + '<>"",L' + r + '<>""),IF(UPPER(L' + r + ')="BOOKING",J' + r + "*$B$3,IF(UPPER(L" + r + ')="AIRBNB",J' + r + '*$C$3,0)),"")' },
+        { f: 'IF(AND(F' + r + '<>"",H' + r + '<>""),F' + r + "*H" + r + ',"")' }, { f: 'IF(AND(J' + r + '<>"",I' + r + '<>""),J' + r + "-I" + r + ',"")' },
+        f.plataforma, f.pais, f.ciudad, f.autoElec, f.sillas, f.obs,
+        { f: 'IF(K' + r + '<>"",ROUND(K' + r + '*40,0),"")' }, { f: 'IF(AND(I' + r + '<>"",J' + r + '<>"",J' + r + '<>0),ROUND(I' + r + "/J" + r + '*100,1),"")' },
+        { f: 'IF(C' + r + '="","",IF(OR(MONTH(C' + r + ")=12,MONTH(C" + r + ")=1,MONTH(C" + r + ')=2),"Alta",IF(OR(MONTH(C' + r + ")=7,MONTH(C" + r + ')=8),"Media-Alta",IF(OR(MONTH(C' + r + ")=3,MONTH(C" + r + ")=4,MONTH(C" + r + ")=9,MONTH(C" + r + ')=10),"Media","Baja"))))' },
+      ];
+      rows.push('<row r="' + r + '">' + c.map((v, j) => cell(cols[j] + r, v, j === 2 || j === 3 ? 1 : 0)).join("") + "</row>");
+    });
+    const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="2" max="2" width="30" customWidth="1"/><col min="3" max="4" width="12" customWidth="1"/><col min="5" max="20" width="14" customWidth="1"/><col min="17" max="17" width="32" customWidth="1"/></cols><sheetData>' + rows.join("") + "</sheetData></worksheet>";
+    const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>';
+    return zipStore([
+      ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+      ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ["xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Base de Datos" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+      ["xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+      ["xl/styles.xml", styles], ["xl/worksheets/sheet1.xml", sheet],
+    ]);
+  }
+  const firmaExcel = (exp, d, h, a) => crypto.createHmac("sha256", VERIFY || "sin-clave").update("excel:" + exp + ":" + d + ":" + h + ":" + a).digest("hex").slice(0, 24);
+  const rangoDe = q => { const d = /^\d{4}-\d{2}-\d{2}$/.test(String(q.desde || "")) ? q.desde : hoyUY(), h = /^\d{4}-\d{2}-\d{2}$/.test(String(q.hasta || "")) ? q.hasta : "2099-12-31"; return [d, h, q.airbnb === "1" ? "1" : "0"]; };
+
+  app.get("/api/admin/reservas/lista", checkAuth, (req, res) => { const [d, h, a] = rangoDe(req.query); res.json(filasReservas(d, h, a === "1")); });
+  app.post("/api/admin/reservas/editar", checkAuth, (req, res) => {
+    const b = req.body || {}, arr = leerRes(), r = arr.find(x => x.id === String(b.id || ""));
+    if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
+    const t = (v, n) => String(v == null ? "" : v).slice(0, n).trim();
+    r.cliente = t(b.cliente, 80) || r.cliente; r.total = t(b.total, 40); r.plataforma = t(b.plataforma, 20) || "WHATS"; r.pais = t(b.pais, 20); r.ciudad = t(b.ciudad, 40); r.obs = t(b.obs, 200);
+    r.autoElec = ["si", "no"].includes(b.autoElec) ? b.autoElec : r.autoElec; r.sillas = ["si", "no"].includes(b.sillas) ? b.sillas : r.sillas;
+    guardarRes(arr); res.json({ ok: true, mensaje: "Guardado." });
+  });
+  app.post("/api/admin/reservas/excel-link", checkAuth, (req, res) => {
+    const [d, h, a] = rangoDe(req.body || {}), exp = Date.now() + 10 * 60 * 1000;
+    res.json({ url: SITE + "/wa-excel?e=" + exp + "&d=" + d + "&h=" + h + "&a=" + a + "&k=" + firmaExcel(exp, d, h, a) });
+  });
+  app.get("/wa-excel", (req, res) => {
+    const exp = String(req.query.e || ""), d = String(req.query.d || ""), h = String(req.query.h || ""), a = String(req.query.a || ""), k = String(req.query.k || "");
+    if (k.length !== 24 || Date.now() > +exp || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(firmaExcel(exp, d, h, a)))) return res.status(403).type("text/plain").send("Enlace vencido o no válido. Pedí el Excel de nuevo desde el panel.");
+    const buf = xlsxReservas(filasReservas(d, h, a === "1"));
+    res.set({ "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": 'attachment; filename="reservas-casitas.xlsx"', "Cache-Control": "no-store" }).send(buf);
+  });
+
   // Cancela una reserva registrada: la saca de la lista y libera sus noches (salvo las que cubra otra reserva de la lista)
   app.post("/api/admin/reservas/cancelar", checkAuth, (req, res) => {
     const id = String((req.body || {}).id || "");

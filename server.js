@@ -45,6 +45,10 @@ app.get("/disponibilidad", (req, res) => {
   res.set("X-Robots-Tag", "noindex, nofollow");
   res.sendFile(path.join(PUBLIC_DIR, "disponibilidad.html"));
 });
+app.get("/reservas", (req, res) => {
+  res.set("X-Robots-Tag", "noindex, nofollow");
+  res.sendFile(path.join(PUBLIC_DIR, "reservas.html"));
+});
 app.get("/registrar", (req, res) => {
   res.set("X-Robots-Tag", "noindex, nofollow");
   res.sendFile(path.join(PUBLIC_DIR, "registrar.html"));
@@ -532,7 +536,7 @@ app.post("/api/upload-video", checkAuth, (req, res) => {
 });
 
 // Asistente de reservas por WhatsApp (se activa con las variables WA_* en Render)
-require("./whatsapp-bot")(app, { readConfig, writeConfig, DATA_DIR, PORT, checkAuth, today });
+require("./whatsapp-bot")(app, { readConfig, writeConfig, DATA_DIR, PORT, checkAuth, today, external });
 
 app.use((err, req, res, next) => {
   if (err) return res.status(400).json({ error: err.message || "Error" });

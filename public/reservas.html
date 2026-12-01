@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Reservas">
+<title>Reservas — Casitas Atlántida</title>
+<link rel="apple-touch-icon" href="/app-icono-180.png">
+<style>
+  :root{--ink:#1a2123;--muted:#6b7678;--line:#e3e7e8;--bg:#f6f7f7;--card:#fff;--acc:#26323a;--ok:#22663a;--bad:#a63b2a;--air:#c0563a}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:max(16px,env(safe-area-inset-top,0px)) 16px 48px;-webkit-text-size-adjust:100%}
+  .wrap{max-width:760px;margin:0 auto}
+  h1{font-size:22px;margin:4px 0}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 14px}
+  .top{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  a.btn,button{font:inherit;font-size:15px;font-weight:600;border:0;border-radius:10px;padding:11px 14px;background:var(--acc);color:#fff;text-decoration:none;cursor:pointer}
+  button.sec,a.sec{background:var(--card);color:var(--acc);border:1px solid var(--line)}
+  label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+  input,select,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+  .filtros{display:grid;grid-template-columns:1fr 1fr;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+  .filtros>div{min-width:0}
+  .filtros input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:none}
+  .filtros .full{grid-column:1/-1}
+  .chk{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:500;margin:0}
+  .chk input{width:auto}
+  .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px;font-size:14px;line-height:1.45}
+  .item .fila1{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+  .tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:99px;background:#eef1f1;color:var(--muted);margin-right:4px}
+  .tag.air{background:#f8e4de;color:var(--air)}
+  .muted{color:var(--muted)}
+  .acc{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .acc button{padding:8px 12px;font-size:14px}
+  .msg{white-space:pre-wrap;margin-top:12px;padding:12px;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:14px}
+  .msg.ok{border-color:var(--ok)}.msg.bad{border-color:var(--bad)}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+  .modal>div{background:var(--bg);width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 16px 28px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  [hidden]{display:none!important}
+  @media (prefers-color-scheme:dark){:root{--ink:#eef1f1;--muted:#9aa5a8;--line:#3a4548;--bg:#14191b;--card:#1d2427;--acc:#5a7480}.tag{background:#2a3336}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Reservas</h1>
+  <p class="sub">Todas tus reservas en un solo lugar, y el Excel listo para pasar a tu planilla.</p>
+
+  <div id="login" hidden>
+    <label for="pw">Contraseña del panel</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <div class="top"><button id="entrar">Entrar</button></div>
+  </div>
+
+  <div id="app" hidden>
+    <div class="top">
+      <a class="btn sec" href="/registrar">➕ Registrar reserva</a>
+      <button id="excel">📥 Descargar Excel</button>
+    </div>
+    <div class="filtros">
+      <div><label for="desde">Desde</label><input id="desde" type="date"></div>
+      <div><label for="hasta">Hasta</label><input id="hasta" type="date"></div>
+      <div class="full"><label class="chk"><input id="airbnb" type="checkbox"> Mostrar también las ocupaciones del calendario de Airbnb (sin nombre ni precio)</label></div>
+      <div class="full"><button class="sec" id="filtrar" style="width:100%">Ver reservas</button></div>
+    </div>
+    <div id="res" class="msg" hidden></div>
+    <div id="cuenta" class="sub" style="margin-top:12px"></div>
+    <div id="lista"></div>
+  </div>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div>
+    <h1 style="font-size:19px">Editar reserva</h1>
+    <p class="sub" id="edTit"></p>
+    <label for="edNombre">Huésped principal</label><input id="edNombre" autocomplete="off">
+    <div class="row2">
+      <div><label for="edTotal">Total (ej. USD 1275)</label><input id="edTotal" autocomplete="off"></div>
+      <div><label for="edPlat">Plataforma</label>
+        <select id="edPlat"><option>WHATS</option><option>AIRBNB</option><option>BOOKING</option><option>TIK TOK</option><option>OTRO</option></select></div>
+    </div>
+    <div class="row2">
+      <div><label for="edPais">País</label><input id="edPais" autocomplete="off" placeholder="URU, ARG…"></div>
+      <div><label for="edCiudad">Depto / Ciudad</label><input id="edCiudad" autocomplete="off"></div>
+    </div>
+    <div class="row2">
+      <div><label for="edAuto">Auto eléctrico</label><select id="edAuto"><option value="">—</option><option value="si">si</option><option value="no">no</option></select></div>
+      <div><label for="edSillas">Sillas / sombrilla</label><select id="edSillas"><option value="">—</option><option value="si">si</option><option value="no">no</option></select></div>
+    </div>
+    <label for="edObs">Observaciones</label><textarea id="edObs" rows="2"></textarea>
+    <div class="top" style="margin-top:14px"><button id="edGuardar">Guardar</button><button class="sec" id="edCerrar">Cerrar</button></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let pw = "", filas = [], editId = "";
+try { pw = localStorage.getItem("casitas_pw") || ""; } catch (e) {}
+const api = (path, opt) => { opt = opt || {}; opt.headers = Object.assign({ "Content-Type": "application/json", "x-admin-password": pw }, opt.headers || {}); return fetch(path, opt).then(r => r.json().then(j => ({ status: r.status, j }))); };
+const MES = ["", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const f = k => { const [y, m, d] = k.split("-").map(Number); return d + " " + MES[m] + " " + y; };
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hoy = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+
+function q() {
+  const p = new URLSearchParams();
+  if ($("desde").value) p.set("desde", $("desde").value);
+  if ($("hasta").value) p.set("hasta", $("hasta").value);
+  if ($("airbnb").checked) p.set("airbnb", "1");
+  return p;
+}
+async function cargar() {
+  const r = await api("/api/admin/reservas/lista?" + q());
+  if (r.status === 401) { pw = ""; try { localStorage.removeItem("casitas_pw"); } catch (e) {} return mostrar(); }
+  filas = r.j;
+  $("cuenta").textContent = filas.length + (filas.length === 1 ? " registro" : " registros");
+  $("lista").innerHTML = filas.length ? filas.map((x, i) => {
+    const air = !x.editable;
+    return '<div class="item"><div class="fila1"><span>' + f(x.entrada) + ' → ' + f(x.salida) + '</span><span>Casa ' + x.casa + '</span></div>' +
+      '<div>' + (air ? '<span class="tag air">Calendario de Airbnb</span>' : '<span class="tag">' + esc(x.plataforma) + '</span>') +
+      '<span class="tag">' + x.noches + (x.noches === 1 ? ' noche' : ' noches') + '</span>' + (x.pais ? '<span class="tag">' + esc(x.pais) + '</span>' : '') +
+      (x.casas.length > 1 ? '<span class="tag">varias casas</span>' : '') + '</div>' +
+      (air ? '<div class="muted">Sin datos del huésped: completá nombre y precio en tu planilla.</div>' :
+        '<div>' + (x.cliente && !x.cliente.startsWith("+") ? esc(x.cliente) : '<span class="muted">sin nombre</span>') + (x.telefono ? ' · <span class="muted">+' + esc(x.telefono) + '</span>' : '') + '</div>' +
+        '<div class="muted">' + (x.total != null ? 'USD ' + x.total + (x.casas.length > 1 ? ' (parte de ' + esc(x.totalTxt) + ')' : '') : 'sin importe') + (x.obs ? ' · ' + esc(x.obs) : '') + '</div>' +
+        '<div class="acc"><button class="sec" data-ed="' + i + '">✏️ Editar</button></div>') + '</div>';
+  }).join("") : '<div class="item">No hay reservas en ese rango.</div>';
+}
+async function mostrar() {
+  if (!pw) { $("login").hidden = false; $("app").hidden = true; return; }
+  const r = await api("/api/admin/reservas");
+  if (r.status === 401) { pw = ""; $("login").hidden = false; $("app").hidden = true; return; }
+  $("login").hidden = true; $("app").hidden = false;
+  if (!$("desde").value) $("desde").value = hoy();
+  cargar();
+}
+$("entrar").onclick = async () => {
+  pw = $("pw").value;
+  const r = await api("/api/admin/reservas");
+  if (r.status === 401) { alert("Contraseña incorrecta"); pw = ""; return; }
+  try { localStorage.setItem("casitas_pw", pw); } catch (e) {}
+  mostrar();
+};
+$("filtrar").onclick = cargar;
+$("excel").onclick = async () => {
+  const m = $("res"); m.hidden = false; m.className = "msg"; m.textContent = "Preparando el Excel…";
+  const o = {}; q().forEach((v, k) => o[k] = v);
+  const r = await api("/api/admin/reservas/excel-link", { method: "POST", body: JSON.stringify(o) });
+  if (!r.j.url) { m.className = "msg bad"; m.textContent = "No pude preparar el Excel."; return; }
+  m.textContent = "Listo. Si no se descarga solo, tocá el botón de nuevo.";
+  window.location.href = r.j.url;
+};
+$("lista").addEventListener("click", e => {
+  const b = e.target.closest("button[data-ed]"); if (!b) return;
+  const x = filas[+b.dataset.ed]; editId = x.id;
+  $("edTit").textContent = f(x.entrada) + " → " + f(x.salida) + " · Casa " + x.casas.join(" + ");
+  $("edNombre").value = x.cliente.startsWith("+") ? "" : x.cliente;
+  $("edTotal").value = x.totalTxt || ""; $("edPlat").value = x.plataforma || "WHATS";
+  $("edPais").value = x.pais || ""; $("edCiudad").value = x.ciudad || ""; $("edAuto").value = x.autoElec || ""; $("edSillas").value = x.sillas || ""; $("edObs").value = x.obs || "";
+  $("modal").hidden = false;
+});
+$("edCerrar").onclick = () => { $("modal").hidden = true; };
+$("edGuardar").onclick = async () => {
+  const r = await api("/api/admin/reservas/editar", { method: "POST", body: JSON.stringify({ id: editId, cliente: $("edNombre").value, total: $("edTotal").value, plataforma: $("edPlat").value, pais: $("edPais").value, ciudad: $("edCiudad").value, autoElec: $("edAuto").value, sillas: $("edSillas").value, obs: $("edObs").value }) });
+  if (!r.j.ok) { alert(r.j.mensaje || "No se pudo guardar"); return; }
+  $("modal").hidden = true; cargar();
+};
+mostrar();
+</script>
+</body>
+</html>
