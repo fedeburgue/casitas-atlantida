@@ -864,6 +864,7 @@ function setLogo(src){
 setLogo(DEFAULT_LOGO);
 function renderLogo(){ setLogo(CONFIG.business.logoUrl || DEFAULT_LOGO); }
 function waLink(text){
+  if(window.I18N) text = window.I18N.tr(text);
   return "https://wa.me/" + CONFIG.business.whatsappNumber + "?text=" + encodeURIComponent(text);
 }
 function showToast(msg, isError){
@@ -2507,5 +2508,6 @@ function renderContentTab(body){
   }
 })();
 </script>
+<script src="/i18n.js"></script>
 </body>
 </html>
