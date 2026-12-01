@@ -1016,6 +1016,29 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     await registrarReserva(texto + "\nCliente: " + nom + " " + tel, async m => { out = m; });
     res.json({ ok: /Reserva registrada|Ya la tenía/.test(out), mensaje: out.replace(/\*/g, "") });
   });
+  // Cancela una reserva registrada: la saca de la lista y libera sus noches (salvo las que cubra otra reserva de la lista)
+  app.post("/api/admin/reservas/cancelar", checkAuth, (req, res) => {
+    const id = String((req.body || {}).id || "");
+    const arr = leerRes(), r = arr.find(x => x.id === id);
+    if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
+    const resto = arr.filter(x => x.id !== id);
+    try {
+      const cfg = readConfig();
+      cfg.availability = cfg.availability || {};
+      let liberadas = 0;
+      for (const cid of r.casas) {
+        const set = new Set(cfg.availability[cid] || []);
+        for (let k = r.entrada; k < r.salida; k = dia(k, 1)) {
+          const tapada = resto.some(x => x.casas.includes(cid) && x.entrada <= k && k < x.salida);
+          if (!tapada && set.delete(k)) liberadas++;
+        }
+        cfg.availability[cid] = [...set].sort();
+      }
+      writeConfig(cfg);
+      guardarRes(resto);
+      res.json({ ok: true, mensaje: "Reserva cancelada: " + (r.cliente || r.telefono) + ", Casa " + r.casas.join("+") + ", " + fmtLargo(r.entrada) + " → " + fmtLargo(r.salida) + ". Se liberaron " + liberadas + " noches." });
+    } catch (e) { res.json({ ok: false, mensaje: "No pude liberar las fechas: " + e.message }); }
+  });
   app.get("/api/admin/reservas", checkAuth, (req, res) => {
     const hoy = hoyUY();
     res.json(leerRes().filter(r => r.salida >= hoy).sort((x, y) => x.entrada.localeCompare(y.entrada)).map(r => Object.assign({}, r, {

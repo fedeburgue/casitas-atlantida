@@ -24,7 +24,7 @@
   .msg.ok{border-color:var(--ok)}.msg.bad{border-color:var(--bad)}
   .item{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:14px}
   h2{font-size:16px;margin:28px 0 0}
-  .acc{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.acc a{background:var(--acc);color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:600}
+  .acc{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.acc a.canc{background:#fff;color:#a63b2a;border:1px solid #a63b2a}.acc a{background:var(--acc);color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:600}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   @media (prefers-color-scheme:dark){:root{--ink:#eef1f1;--muted:#9aa5a8;--line:#3a4548;--bg:#14191b;--acc:#5a7480}textarea,input,.msg,.item,button.sec{background:#1d2427}}
 </style>
@@ -67,8 +67,16 @@ async function cargarLista() {
   const r = await api("/api/admin/reservas");
   if (r.status === 401) { pw = ""; try { localStorage.removeItem("casitas_pw"); } catch (e) {} return mostrar(); }
   const a = r.j;
-  $("lista").innerHTML = a.length ? a.map(x => '<div class="item"><b>' + x.entrada + ' → ' + x.salida + '</b> · Casa ' + x.casas.join(" + ") + '<br>' + (x.cliente || "") + (x.total ? ' · ' + x.total : '') + ((x.enlaceA || x.enlaceB) ? '<div class="acc">' + (x.enlaceA ? '<a href="' + x.enlaceA + '">📨 Enviar instrucciones</a>' : '') + (x.enlaceB ? '<a href="' + x.enlaceB + '">🔑 Enviar códigos</a>' : '') + '</div>' : '') + '</div>').join("") : '<div class="item">Todavía no hay reservas registradas.</div>';
+  $("lista").innerHTML = a.length ? a.map(x => '<div class="item"><b>' + x.entrada + ' → ' + x.salida + '</b> · Casa ' + x.casas.join(" + ") + '<br>' + (x.cliente || "") + (x.total ? ' · ' + x.total : '') + ((x.enlaceA || x.enlaceB) ? '<div class="acc">' + (x.enlaceA ? '<a href="' + x.enlaceA + '">📨 Enviar instrucciones</a>' : '') + (x.enlaceB ? '<a href="' + x.enlaceB + '">🔑 Enviar códigos</a>' : '') + '</div>' : '') + '<div class="acc"><a href="#" class="canc" data-id="' + x.id + '">✖ Cancelar reserva</a></div></div>').join("") : '<div class="item">Todavía no hay reservas registradas.</div>';
 }
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest("a.canc"); if (!b) return;
+  e.preventDefault();
+  if (!confirm("¿Cancelar esta reserva? Se borra de la lista y se liberan sus fechas en el calendario.")) return;
+  const r = await api("/api/admin/reservas/cancelar", { method: "POST", body: JSON.stringify({ id: b.dataset.id }) });
+  const m = $("res"); m.hidden = false; m.className = "msg " + (r.j.ok ? "ok" : "bad"); m.textContent = r.j.mensaje || "Error";
+  cargarLista();
+});
 async function mostrar() {
   if (!pw) { $("login").hidden = false; $("form").hidden = true; return; }
   const r = await api("/api/admin/reservas");
