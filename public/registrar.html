@@ -151,7 +151,7 @@ $("pegar").onclick = async () => {
   try { $("texto").value = await navigator.clipboard.readText(); } catch (e) { alert("No pude leer lo copiado. Mantené apretado el cuadro de texto y tocá Pegar."); }
 };
 const casas = new Set();
-let COM = { WHATS: 0, AIRBNB: 18.908, BOOKING: 15, OTRO: 0 }, IMP = { WHATS: 0, AIRBNB: 10.5, BOOKING: 10.5, OTRO: 0 };
+let COM = { WHATS: 0, AIRBNB: 18.91, BOOKING: 15, OTRO: 0 }, IMP = { WHATS: 0, AIRBNB: 10.5, BOOKING: 10.5, OTRO: 0 };
 function aplicarPlat() { $("com").value = r2(COM[$("plat").value] || 0); $("imp").value = r2(IMP[$("plat").value] || 0); ganancia(); }
 api("/api/admin/comisiones").then(r => { if (r.status === 200) { COM = r.j.comisiones || COM; IMP = r.j.impuestos || IMP; aplicarPlat(); } });
 function r2(x) { return Math.round(x * 100) / 100; }

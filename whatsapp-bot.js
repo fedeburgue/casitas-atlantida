@@ -298,7 +298,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const link = linkCasa || envT("WA_AIRBNB_LINK");
     return "💳 *Tarjeta de crédito vía Airbnb*\n" +
       (linkCasa ? "Publicación de *" + (d.casaNombre || "la casa") + "* en Airbnb:\n" : "Perfil de Casitas Atlántida en Airbnb:\n") + (link || "(te lo enviamos enseguida)") + "\n\n" +
-      "⚠️ Airbnb cobra una comisión propia de la aplicación, de aproximadamente *19,6% adicional* sobre el precio directo.\n\n" +
+      "⚠️ El precio en Airbnb puede ser distinto al precio directo, porque incluye la comisión de servicio de la plataforma (15,5% + IVA).\n\n" +
       "Pasos:\n" +
       "1️⃣ Si todavía no tenés cuenta: descargá la app de Airbnb (App Store o Google Play) o entrá a airbnb.com.\n" +
       "2️⃣ Tocá *Registrarte* y creá tu usuario con email, teléfono, Google o Apple. Completá tu nombre y fecha de nacimiento, y confirmá tu email o teléfono.\n" +
@@ -354,7 +354,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     { id: "faq_ruidos", titulo: "Ruidos, visitas y fumar", desc: "Normas de convivencia", re: /(fiesta|evento|ruido|visita|fumar|cigarr|horario de descanso|silencio)/,
       r: "🤫 *Convivencia*\n• Horario de descanso: de 23:00 a 08:00 h.\n• No se permiten fiestas, eventos ni reuniones.\n• Solo se alojan las personas declaradas en la reserva; las visitas requieren autorización previa, aunque no pernocten.\n• Está prohibido fumar dentro de las viviendas." },
     { id: "faq_pago", titulo: "Seña y formas de pago", desc: "Cómo se confirma la reserva", re: /(sena|medios? de pago|formas? de pago|como (pago|abono)|transferencia|cuenta bancaria|tarjeta)/,
-      r: "💳 *Seña y formas de pago*\nLa seña equivale al valor de *una noche*. Podés pagarla con:\n• Tarjeta de crédito vía Airbnb (Airbnb suma una comisión propia de aprox. 19,6%).\n• Transferencia BROU.\n• Prex (Uruguay, Argentina y exterior).\n• Abitab o Redpagos.\nLa reserva queda confirmada al enviar el comprobante y la foto del documento del huésped principal. Para empezar, escribí *reservar*." },
+      r: "💳 *Seña y formas de pago*\nLa seña equivale al valor de *una noche*. Podés pagarla con:\n• Tarjeta de crédito vía Airbnb (el precio en Airbnb puede ser distinto al directo por la comisión de la plataforma).\n• Transferencia BROU.\n• Prex (Uruguay, Argentina y exterior).\n• Abitab o Redpagos.\nLa reserva queda confirmada al enviar el comprobante y la foto del documento del huésped principal. Para empezar, escribí *reservar*." },
   ];
   const FAQ_MENU = /^(preguntas( frecuentes)?|ayuda|info|informacion|menu de preguntas)$/;
   const responderFaq = async (to, f) => {
@@ -1090,7 +1090,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const rows = [];
     rows.push('<row r="1">' + cell("A1", "CASITAS ATLÁNTIDA — reservas para pasar a tu planilla", 2) + "</row>");
     rows.push('<row r="2">' + cell("A2", "Copiá las filas desde la fila 5 (columnas A a T) y pegalas al final de la hoja 'Base de Datos' de tu planilla. Revisá país, ciudad y precio antes de pegar.") + "</row>");
-    rows.push('<row r="3">' + cell("A3", "📌 COMISIONES:") + cell("B3", 0.15, 4) + cell("C3", { f: "15.5%+3.408%" }, 5) + cell("D3", 0) + "</row>");
+    rows.push('<row r="3">' + cell("A3", "📌 COMISIONES:") + cell("B3", 0.15, 4) + cell("C3", { f: "15.5%*1.22" }, 5) + cell("D3", 0) + "</row>");
     rows.push('<row r="4">' + heads.map((h, i) => cell(cols[i] + "4", h, 2)).join("") + "</row>");
     filas.forEach((f, i) => {
       const r = 5 + i, F = (x, ...a) => ({ f: x });
@@ -1205,7 +1205,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     else L.push("🌎 *Prex* (Uruguay / Argentina / exterior)", dato("WA_PAGO_PREX", "WA_PAGO_PREX"));
     L.push("", "Una vez realizado el pago, enviame el comprobante por acá y la reserva queda confirmada ✅", "");
     const link = (c.casas.length === 1 && envT("WA_AIRBNB_CASA" + c.casas[0])) || envT("WA_AIRBNB_LINK");
-    L.push("💡 Si preferís pagar con *tarjeta de crédito*, podés hacerlo reservando a través de Airbnb:" + (link ? "\n" + link : ""), "⚠️ Airbnb cobra una comisión propia de aproximadamente *19,6% adicional* sobre el precio directo.");
+    L.push("💡 Si preferís pagar con *tarjeta de crédito*, podés hacerlo reservando a través de Airbnb:" + (link ? "\n" + link : ""), "⚠️ El precio en Airbnb puede ser distinto al precio directo, porque incluye la comisión de servicio de la plataforma (15,5% + IVA).");
     return { texto: L.join("\n"), falta };
   }
   const idiomaDeTel = t => /^(598|54)/.test(t) ? "es" : /^55/.test(t) ? "pt" : t ? "en" : "es";
@@ -1265,7 +1265,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     res.json(Object.assign({ ok, mensaje: out.replace(/\*/g, ""), enlace: ok ? "https://wa.me/" + tel + "?text=" + encodeURIComponent(detalles) : "" }, base));
   });
   // Comisión de cada plataforma e impuesto (IRPF/IRNR, anticipo DGI) en %. Se pueden cambiar en config.business.comisiones / config.business.impuestos
-  const COMIS = () => Object.assign({ WHATS: 0, AIRBNB: 15.5 + 3.408, BOOKING: 15, OTRO: 0 }, ((readConfig().business || {}).comisiones) || {});
+  const COMIS = () => Object.assign({ WHATS: 0, AIRBNB: 18.91, BOOKING: 15, OTRO: 0 }, ((readConfig().business || {}).comisiones) || {});
   const IMPTOS = () => Object.assign({ WHATS: 0, AIRBNB: 10.5, BOOKING: 10.5, OTRO: 0 }, ((readConfig().business || {}).impuestos) || {});
   app.get("/api/admin/comisiones", checkAuth, (req, res) => res.json({ comisiones: COMIS(), impuestos: IMPTOS() }));
   const TASA_DEF = 40;

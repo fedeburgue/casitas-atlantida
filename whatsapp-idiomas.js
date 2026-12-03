@@ -168,7 +168,7 @@ X("• Solo se alojan las personas declaradas en la reserva; las visitas requier
 X("• Está prohibido fumar dentro de las viviendas.", "• Smoking is prohibited inside the houses.", "• É proibido fumar dentro das casas.");
 X("💳 *Seña y formas de pago*", "💳 *Deposit and payment methods*", "💳 *Sinal e formas de pagamento*");
 X("La seña equivale al valor de *una noche*. Podés pagarla con:", "The deposit equals the price of *one night*. You can pay it with:", "O sinal equivale ao valor de *uma noite*. Você pode pagar com:");
-X("• Tarjeta de crédito vía Airbnb (Airbnb suma una comisión propia de aprox. 19,6%).", "• Credit card via Airbnb (Airbnb adds its own fee of approx. 19.6%).", "• Cartão de crédito via Airbnb (o Airbnb soma uma taxa própria de aprox. 19,6%).");
+X("• Tarjeta de crédito vía Airbnb (el precio en Airbnb puede ser distinto al directo por la comisión de la plataforma).", "• Credit card via Airbnb (the Airbnb price may differ from the direct price because of the platform fee).", "• Cartão de crédito via Airbnb (o preço no Airbnb pode ser diferente do direto por causa da taxa da plataforma).");
 X("• Transferencia BROU.", "• BROU bank transfer.", "• Transferência BROU.");
 X("• Prex (Uruguay, Argentina y exterior).", "• Prex (Uruguay, Argentina and abroad).", "• Prex (Uruguai, Argentina e exterior).");
 X("• Abitab o Redpagos.", "• Abitab or Redpagos.", "• Abitab ou Redpagos.");
@@ -189,7 +189,7 @@ X("💬 Te enviamos a continuación los medios de pago para la seña.", "💬 We
 X("💳 *MEDIOS DE PAGO PARA LA SEÑA*", "💳 *PAYMENT METHODS FOR THE DEPOSIT*", "💳 *FORMAS DE PAGAMENTO DO SINAL*");
 X("Elegí la opción que te quede más cómoda:", "Choose the option that suits you best:", "Escolha a opção que for mais cômoda para você:");
 X("Una vez realizado el pago, enviame el comprobante por acá y la reserva queda confirmada ✅", "Once the payment is made, send me the receipt here and your booking is confirmed ✅", "Depois de fazer o pagamento, envie o comprovante por aqui e a reserva fica confirmada ✅");
-X("⚠️ Airbnb cobra una comisión propia de aproximadamente *19,6% adicional* sobre el precio directo.", "⚠️ Airbnb charges its own fee of approximately *19.6% extra* on top of the direct price.", "⚠️ O Airbnb cobra uma taxa própria de aproximadamente *19,6% adicional* sobre o preço direto.");
+X("⚠️ El precio en Airbnb puede ser distinto al precio directo, porque incluye la comisión de servicio de la plataforma (15,5% + IVA).", "⚠️ The price on Airbnb may differ from the direct price, because it includes the platform's service fee (15.5% + VAT).", "⚠️ O preço no Airbnb pode ser diferente do preço direto, pois inclui a taxa de serviço da plataforma (15,5% + IVA).");
 P(/^💡 Si preferís pagar con \*tarjeta de crédito\*, podés hacerlo reservando a través de Airbnb:$/, () => "💡 If you prefer to pay by *credit card*, you can do so by booking through Airbnb:", () => "💡 Se preferir pagar com *cartão de crédito*, você pode fazê-lo reservando pelo Airbnb:");
 X("(datos de la cuenta)", "(account details)", "(dados da conta)");
 const pl = (n, s, p) => n == 1 ? s : p;
@@ -218,7 +218,7 @@ P(/^3️⃣ Abrí el perfil de Casitas Atlántida con el enlace de arriba y eleg
 P(/^3️⃣ Abrí el enlace de arriba: te lleva directo a la casa que elegiste\.$/, () => "3️⃣ Open the link above: it takes you straight to the house you chose.", () => "3️⃣ Abra o link acima: ele leva direto à casa que você escolheu.");
 P(/^Publicación de \*(.+?)\* en Airbnb:$/, m => `*${m[1]}* listing on Airbnb:`, m => `Anúncio da *${m[1]}* no Airbnb:`);
 P(/^4️⃣ Seleccioná las fechas (.+?) y pagá con tarjeta dentro de Airbnb\.$/, m => `4️⃣ Select the dates ${m[1]} and pay by card inside Airbnb.`, m => `4️⃣ Selecione as datas ${m[1]} e pague com cartão dentro do Airbnb.`);
-P(/^⚠️ Airbnb cobra una comisión propia de la aplicación, de aproximadamente \*19,6% adicional\* sobre el precio directo\.$/, () => "⚠️ Airbnb charges its own app fee of approximately *19.6% extra* on top of the direct price.", () => "⚠️ O Airbnb cobra uma taxa própria do aplicativo, de aproximadamente *19,6% adicional* sobre o preço direto.");
+X("⚠️ El precio en Airbnb puede ser distinto al precio directo, porque incluye la comisión de servicio de la plataforma (15,5% + IVA).", "⚠️ The price on Airbnb may differ from the direct price, because it includes the platform's service fee (15.5% + VAT).", "⚠️ O preço no Airbnb pode ser diferente do preço direto, pois inclui a taxa de serviço da plataforma (15,5% + IVA).");
 P(/^🏠 Casas?: (.+)$/, m => `🏠 ${/ y /.test(m[1]) ? "Houses" : "House"}: ${m[1].replace(" y ", " and ")}`, m => `🏠 ${/ y /.test(m[1]) ? "Casas" : "Casa"}: ${m[1].replace(" y ", " e ")}`);
 P(/^📅 Entrada: (.+?) – desde 14:00 h$/, m => `📅 Check-in: ${m[1]} – from 2:00 pm`, m => `📅 Entrada: ${m[1]} – a partir das 14:00`);
 P(/^📅 Salida: (.+?) – hasta 10:00 h$/, m => `📅 Check-out: ${m[1]} – until 10:00 am`, m => `📅 Saída: ${m[1]} – até as 10:00`);
