@@ -180,6 +180,18 @@ X("✅ Servicio de playa", "✅ Beach service", "✅ Serviço de praia");
 
 /* ---------- frases con datos variables ---------- */
 P(/^Hasta (\d+) personas · (\d+) dormitorios?(?: dorm\.)?$/, m => `Up to ${m[1]} people · ${m[2]} ${pl(m[2], "bedroom", "bedrooms")}`, m => `Até ${m[1]} pessoas · ${m[2]} ${pl(m[2], "quarto", "quartos")}`);
+P(/^💰 Total: (.+?)(?: por las (\d) casas)?$/, m => `💰 Total: ${m[1].replace(/aprox\./, "approx.").replace(/^a confirmar$/, "to be confirmed")}${m[2] ? " for the " + m[2] + " houses" : ""}`, m => `💰 Total: ${m[1]}${m[2] ? " pelas " + m[2] + " casas" : ""}`);
+X("a confirmar", "to be confirmed", "a confirmar");
+P(/^💳 Seña para confirmar: (.+)$/, m => `💳 Deposit to confirm: ${m[1].replace("aprox.", "approx.")}`, m => `💳 Sinal para confirmar: ${m[1]}`);
+P(/^💵 Saldo restante: (.+)$/, m => `💵 Remaining balance: ${m[1]}`, m => `💵 Saldo restante: ${m[1]}`);
+P(/^Monto de la seña: \*(.+)\*$/, m => `Deposit amount: *${m[1].replace("aprox.", "approx.")}*`, m => `Valor do sinal: *${m[1]}*`);
+X("💬 Te enviamos a continuación los medios de pago para la seña.", "💬 We'll send you the payment methods for the deposit right after this.", "💬 Enviamos a seguir as formas de pagamento do sinal.");
+X("💳 *MEDIOS DE PAGO PARA LA SEÑA*", "💳 *PAYMENT METHODS FOR THE DEPOSIT*", "💳 *FORMAS DE PAGAMENTO DO SINAL*");
+X("Elegí la opción que te quede más cómoda:", "Choose the option that suits you best:", "Escolha a opção que for mais cômoda para você:");
+X("Una vez realizado el pago, enviame el comprobante por acá y la reserva queda confirmada ✅", "Once the payment is made, send me the receipt here and your booking is confirmed ✅", "Depois de fazer o pagamento, envie o comprovante por aqui e a reserva fica confirmada ✅");
+X("⚠️ Airbnb cobra una comisión propia de aproximadamente *19,6% adicional* sobre el precio directo.", "⚠️ Airbnb charges its own fee of approximately *19.6% extra* on top of the direct price.", "⚠️ O Airbnb cobra uma taxa própria de aproximadamente *19,6% adicional* sobre o preço direto.");
+P(/^💡 Si preferís pagar con \*tarjeta de crédito\*, podés hacerlo reservando a través de Airbnb:$/, () => "💡 If you prefer to pay by *credit card*, you can do so by booking through Airbnb:", () => "💡 Se preferir pagar com *cartão de crédito*, você pode fazê-lo reservando pelo Airbnb:");
+X("(datos de la cuenta)", "(account details)", "(dados da conta)");
 const pl = (n, s, p) => n == 1 ? s : p;
 const NH = ["", ""];
 P(/^Anoto: \*(.+?)\* \((\d+) noches?\)\.$/, (m) => `Got it: *${m[1]}* (${m[2]} ${pl(m[2], "night", "nights")}).`, (m) => `Anotado: *${m[1]}* (${m[2]} ${pl(m[2], "noite", "noites")}).`);

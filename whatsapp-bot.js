@@ -1174,7 +1174,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "🏠 " + (K > 1 ? "Casas: " : "Casa: ") + c.casas.join(" y "),
       "📅 Entrada: " + fmtLargo(c.entrada) + " – desde 14:00 h",
       "📅 Salida: " + fmtLargo(c.salida) + " – hasta 10:00 h",
-      "💰 Total: " + total, "",
+      "💰 Total: " + total,
+      ...(c.sena ? ["💳 Seña para confirmar: " + c.sena + (c.senaAprox ? " (aprox. $ " + c.senaAprox + ")" : ""), ...(c.saldo ? ["💵 Saldo restante: " + c.saldo] : []), "💬 Te enviamos a continuación los medios de pago para la seña."] : []), "",
       "🛏️ Incluye ropa de cama.",
       "🧴 Traer toallas personales.", "",
       "🚫 *CONDICIONES IMPORTANTES*", "",
@@ -1185,6 +1186,27 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "📍 Ubicación: " + mapa, "",
       "📖 Normas de estadía: " + NORMAS,
     ].join("\n");
+  }
+  // Seña sugerida: una noche; si la estadía es grande (total > USD 1000) se pide el 30% del total (redondeado a 10 USD)
+  function senaSugerida(unaNocheUSD, totalUSD) {
+    const cfg = (readConfig().business || {}).sena || {};
+    const umbral = cfg.umbralUSD || 1000, pct = cfg.pct || 30;
+    if (totalUSD && totalUSD > umbral) return { usd: Math.max(unaNocheUSD, Math.round(totalUSD * pct / 100 / 10) * 10), regla: pct + "% del total (estadía de más de USD " + umbral + ")" };
+    return { usd: unaNocheUSD, regla: "el valor de una noche" };
+  }
+  // Mensaje 2: medios de pago de la seña según el país del teléfono
+  function mensajePagos(c) {
+    const pais = /^598/.test(c.tel) ? "uy" : /^(54|55)/.test(c.tel) ? "arbr" : "otro";
+    const falta = [], dato = (k, n) => { const v = envT(k); if (!v) falta.push(n); return v || "(datos de la cuenta)"; };
+    const L = ["💳 *MEDIOS DE PAGO PARA LA SEÑA*", ""];
+    if (c.sena) L.push("Monto de la seña: *" + c.sena + "*", "");
+    L.push("Elegí la opción que te quede más cómoda:", "");
+    if (pais === "uy") L.push("🏦 *Transferencia BROU*", dato("WA_PAGO_BROU", "WA_PAGO_BROU"), "", "🏪 *Red de Cobranzas (Abitab o Redpagos)*", dato("WA_PAGO_ABITAB", "WA_PAGO_ABITAB"));
+    else L.push("🌎 *Prex* (Uruguay / Argentina / exterior)", dato("WA_PAGO_PREX", "WA_PAGO_PREX"));
+    L.push("", "Una vez realizado el pago, enviame el comprobante por acá y la reserva queda confirmada ✅", "");
+    const link = (c.casas.length === 1 && envT("WA_AIRBNB_CASA" + c.casas[0])) || envT("WA_AIRBNB_LINK");
+    L.push("💡 Si preferís pagar con *tarjeta de crédito*, podés hacerlo reservando a través de Airbnb:" + (link ? "\n" + link : ""), "⚠️ Airbnb cobra una comisión propia de aproximadamente *19,6% adicional* sobre el precio directo.");
+    return { texto: L.join("\n"), falta };
   }
   const idiomaDeTel = t => /^(598|54)/.test(t) ? "es" : /^55/.test(t) ? "pt" : t ? "en" : "es";
   // Vista previa y registro desde la página /registrar (con campos)
@@ -1202,9 +1224,10 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (entrada && salida && salida <= entrada) falta.push("fechas válidas (la salida debe ser posterior a la entrada)");
     if (falta.length) return res.json({ ok: false, incompleto: true, mensaje: "Falta: " + falta.join(", ") + "." });
     const noches = nochesEntre(entrada, salida);
-    let sugerido = null, ocupadas = [], minimo = null, tasa = null;
+    let sugerido = null, ocupadas = [], minimo = null, tasa = null, unaNoche = null;
     try {
       const r2 = await disp(entrada, salida, 0);
+      if (r2.sena && r2.sena.usd != null) unaNoche = r2.sena.usd * casas.length;
       if (r2.precioTotal) { sugerido = { usd: r2.precioTotal.usd * casas.length, uyu: r2.precioTotal.uyu * casas.length }; tasa = r2.precioTotal.usd ? r2.precioTotal.uyu / r2.precioTotal.usd : null; }
       ocupadas = casas.filter(id => { const c = (r2.casas || []).find(x => x.id === id); return c && !c.libre; });
       if (r2.cumpleMinimo === false) minimo = r2.minimoNoches;
@@ -1212,18 +1235,32 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const n = totalNum(b.total), moneda = b.moneda === "UYU" ? "UYU" : "USD";
     const totalTxt = n == null ? "" : moneda === "UYU" ? "$ " + n + " UYU" : "USD " + n;
     const aprox = moneda === "USD" && n != null && tasa ? Math.round(n * tasa / 10) * 10 : null;
-    const detEs = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox });
+    const plat = ["WHATS", "AIRBNB", "BOOKING", "OTRO"].includes(b.plataforma) ? b.plataforma : "WHATS";
+    const tasaX = tasa || TASA_DEF, aMoneda = usd => moneda === "UYU" ? Math.round(usd * tasaX) : usd;
+    const totalUSDx = n == null ? (sugerido ? sugerido.usd : null) : moneda === "UYU" ? n / tasaX : n;
+    let senaSug = null, senaN = null;
+    if (plat !== "AIRBNB" && unaNoche != null) {
+      const ss = senaSugerida(unaNoche, totalUSDx); senaSug = { usd: ss.usd, regla: ss.regla, valor: aMoneda(ss.usd) };
+      senaN = b.senaAuto || b.sena === "" || b.sena == null ? senaSug.valor : totalNum(b.sena);
+    } else if (plat !== "AIRBNB" && b.sena !== "" && b.sena != null) senaN = totalNum(b.sena);
+    const senaTxt = senaN == null ? "" : moneda === "UYU" ? "$ " + senaN + " UYU" : "USD " + senaN;
+    const senaAprox = senaN != null && moneda === "USD" ? Math.round(senaN * tasaX / 10) * 10 : null;
+    const saldoTxt = senaN != null && n != null && n > senaN ? (moneda === "UYU" ? "$ " + (n - senaN) + " UYU" : "USD " + (n - senaN)) : "";
+    const detRegistro = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox });
+    const detEs = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox, sena: senaTxt, senaAprox, saldo: saldoTxt });
     const detalles = IDIOMAS.traducir(detEs, idioma);
-    const base = { noches, sugerido, ocupadas, minimo, detalles, idioma };
+    const pg = senaTxt ? mensajePagos({ tel, casas, sena: senaTxt + (senaAprox ? " (aprox. $ " + senaAprox + ")" : "") }) : { texto: "", falta: [] };
+    const pagos = pg.texto ? IDIOMAS.traducir(pg.texto, idioma) : "";
+    const base = { noches, sugerido, ocupadas, minimo, detalles, idioma, pagos, faltanDatosPago: pg.falta, senaSug, senaUsada: senaN, plataforma: plat };
     if (!b.registrar) return res.json(Object.assign({ ok: true, preview: true }, base));
     if (!tel || tel.length < 8) return res.json(Object.assign({ ok: false, mensaje: "Falta el teléfono del cliente (con código de país si no es de Uruguay)." }, base));
     if (!nombre) return res.json(Object.assign({ ok: false, mensaje: "Falta el nombre del cliente." }, base));
     let out = "";
-    await registrarReserva(detEs + "\nCliente: " + nombre + " " + tel, async m => { out = m; });
+    await registrarReserva(detRegistro + "\nCliente: " + nombre + " " + tel, async m => { out = m; });
     const ok = /Reserva registrada|Ya la tenía/.test(out);
     if (ok) {
       const arr = leerRes(), r = arr.find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida);
-      if (r) { r.plataforma = ["WHATS", "AIRBNB", "BOOKING", "OTRO"].includes(b.plataforma) ? b.plataforma : "WHATS"; { const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); } if (tasa) r.tasa = Math.round(tasa * 100) / 100; const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); if (b.personas) r.personas = Math.max(1, Math.min(20, +b.personas || 0)) || undefined; if (totalTxt) r.total = totalTxt; r.idioma = idioma; guardarRes(arr); }
+      if (r) { r.plataforma = ["WHATS", "AIRBNB", "BOOKING", "OTRO"].includes(b.plataforma) ? b.plataforma : "WHATS"; { const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); } if (tasa) r.tasa = Math.round(tasa * 100) / 100; const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); if (b.personas) r.personas = Math.max(1, Math.min(20, +b.personas || 0)) || undefined; if (totalTxt) r.total = totalTxt; r.idioma = idioma; if (senaTxt) { r.sena = senaTxt; r.senaMonto = senaN; r.saldo = saldoTxt; } guardarRes(arr); }
     }
     res.json(Object.assign({ ok, mensaje: out.replace(/\*/g, ""), enlace: ok ? "https://wa.me/" + tel + "?text=" + encodeURIComponent(detalles) : "" }, base));
   });

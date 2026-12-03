@@ -37,7 +37,7 @@
   .warn{background:#fff6e5;border:1px solid #e0b252;color:#6b4a00;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:14px}
   .pre{min-height:300px;font-size:14px}
   details{margin-top:24px}summary{font-size:14px;color:var(--muted)}
-  .money{display:grid;grid-template-columns:1fr 110px;gap:10px}
+  .money{display:grid;grid-template-columns:1fr 92px;gap:8px}
   @media (prefers-color-scheme:dark){:root{--ink:#eef1f1;--muted:#9aa5a8;--line:#3a4548;--bg:#14191b;--acc:#5a7480}textarea,input,select,.chip,.msg,.item,button.sec{background:#1d2427}.chip.on{background:var(--acc)}.warn{background:#3a2f12;color:#f0d9a0}}
 </style>
 </head>
@@ -61,7 +61,7 @@
       <div><label for="ent">Entrada</label><input id="ent" type="date"></div>
       <div><label for="sal">Salida</label><input id="sal" type="date"></div>
     </div>
-    <div class="row">
+    <div class="row" style="grid-template-columns:.55fr 1.45fr">
       <div><label for="pers">Personas</label><input id="pers" type="number" inputmode="numeric" min="1" max="20" placeholder="Ej. 4"></div>
       <div><label for="tot">Total</label><div class="money"><input id="tot" type="text" inputmode="decimal" placeholder="Ej. 720"><select id="mon"><option>USD</option><option>UYU</option></select></div></div>
     </div>
@@ -72,6 +72,11 @@
       <div><label for="imp">Impuesto DGI %</label><input id="imp" type="text" inputmode="decimal" value="0"></div>
     </div>
     <div class="hint" id="gan" hidden></div>
+    <div id="senaBox">
+      <label for="sena">Seña a pedir <span style="font-weight:400;color:var(--muted)">(en la misma moneda del total)</span></label>
+      <input id="sena" type="text" inputmode="decimal" placeholder="Se calcula sola">
+      <div class="hint" id="senaHint"></div>
+    </div>
     <div class="hint" id="sug" hidden></div>
     <div id="avisos"></div>
     <div class="row">
@@ -85,10 +90,15 @@
     <label for="det">Mensaje para el huésped <span style="font-weight:400;color:var(--muted)">(podés editarlo antes de enviar)</span></label>
     <textarea id="det" class="pre" placeholder="Completá casa y fechas y el mensaje aparece acá."></textarea>
 
+    <div id="pagBox" hidden>
+      <label for="pag">2.º mensaje: medios de pago de la seña <span style="font-weight:400;color:var(--muted)">(según el país del teléfono; editable)</span></label>
+      <textarea id="pag" class="pre" style="min-height:260px"></textarea>
+      <div id="pagFalta" class="warn" hidden></div>
+    </div>
     <button id="regenv">✅ Registrar y enviar al huésped</button>
     <button class="sec" id="reg" type="button">Solo registrar (sin enviar)</button>
     <div id="res" class="msg" hidden></div>
-    <div id="envio" hidden><a id="envlink" class="btn" style="display:block;margin-top:10px;text-align:center;background:#25a244;color:#fff;text-decoration:none;padding:14px;border-radius:10px;font-weight:600" target="_blank" rel="noopener">📨 Abrir WhatsApp con el mensaje</a></div>
+    <div id="envio" hidden><a id="envlink" class="btn" style="display:block;margin-top:10px;text-align:center;background:#25a244;color:#fff;text-decoration:none;padding:14px;border-radius:10px;font-weight:600" target="_blank" rel="noopener">📨 1.º: enviar detalles de la reserva</a><a id="envlink2" class="btn" style="display:none;margin-top:10px;text-align:center;background:#1f7a8c;color:#fff;text-decoration:none;padding:14px;border-radius:10px;font-weight:600" target="_blank" rel="noopener">💳 2.º: enviar medios de pago</a></div>
 
     <details>
       <summary>Prefiero pegar el mensaje que ya armé</summary>
@@ -153,9 +163,9 @@ function ganancia() {
 }
 $("plat").addEventListener("change", aplicarPlat);
 ["com", "imp", "tot", "mon"].forEach(id => $(id).addEventListener("input", ganancia));
-let editado = false, totalManual = false, sug = null;
+let senaAuto = true, pagEditado = false, editado = false, totalManual = false, sug = null;
 document.querySelectorAll(".chip").forEach(c => c.onclick = () => { const n = +c.dataset.c; casas.has(n) ? casas.delete(n) : casas.add(n); c.classList.toggle("on"); previa(); });
-const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, telefono: $("tel").value, plataforma: $("plat").value, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, registrar: !!reg });
+const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, telefono: $("tel").value, plataforma: $("plat").value, sena: $("sena").value, senaAuto: senaAuto, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, registrar: !!reg });
 let tmr = null, seq = 0;
 function previa() { clearTimeout(tmr); tmr = setTimeout(async () => {
   const n = ++seq;
@@ -171,11 +181,21 @@ function previa() { clearTimeout(tmr); tmr = setTimeout(async () => {
   const h = $("sug");
   if (sug) { h.hidden = false; h.innerHTML = j.noches + ' noches · precio de tu lista: <b>USD ' + sug.usd + '</b> (≈ $ ' + sug.uyu + ' UYU)<button type="button" class="sec" id="usarsug">Usar</button>'; $("usarsug").onclick = () => { $("tot").value = sug.usd; $("mon").value = "USD"; totalManual = true; ganancia(); previa(); }; }
   else { h.hidden = false; h.textContent = j.noches + " noches · no tengo precio de lista para esas fechas: escribí el total."; }
+  $("senaBox").hidden = j.plataforma === "AIRBNB";
+  if (j.senaSug) $("senaHint").innerHTML = 'Sugerida: <b>' + (j.senaSug.valor) + ' ' + $("mon").value + '</b> (' + j.senaSug.regla + ')' + (senaAuto ? '' : ' <button type="button" class="sec" id="senaVolver">Usar sugerida</button>');
+  else $("senaHint").textContent = j.plataforma === "AIRBNB" ? "" : "Escribí el monto de la seña.";
+  if (senaAuto && j.senaUsada != null) $("sena").value = j.senaUsada;
+  const sv = $("senaVolver"); if (sv) sv.onclick = () => { senaAuto = true; previa(); };
+  $("pagBox").hidden = !j.pagos;
+  if (!pagEditado) $("pag").value = j.pagos || "";
+  const pf = $("pagFalta"); pf.hidden = !(j.faltanDatosPago && j.faltanDatosPago.length); if (!pf.hidden) pf.textContent = "⚠️ Faltan cargar en Render los datos de cuenta: " + j.faltanDatosPago.join(", ") + ". Mientras tanto el mensaje dice «(datos de la cuenta)»; completalo a mano.";
   if (!editado) $("det").value = j.detalles;
   else { /* el mensaje fue editado a mano: no se pisa */ }
 }, 350); }
-["ent", "sal", "pers", "tot", "mon", "tel", "idi"].forEach(id => { $(id).addEventListener("input", previa); $(id).addEventListener("change", previa); });
+["ent", "sal", "pers", "tot", "mon", "tel", "idi", "plat", "sena"].forEach(id => { $(id).addEventListener("input", previa); $(id).addEventListener("change", previa); });
 $("det").addEventListener("input", () => { editado = true; });
+$("pag").addEventListener("input", () => { pagEditado = true; });
+$("sena").addEventListener("input", () => { senaAuto = false; });
 $("ent").addEventListener("change", () => { if (!$("sal").value || $("sal").value <= $("ent").value) { const d = new Date($("ent").value + "T12:00:00"); d.setDate(d.getDate() + 3); $("sal").value = d.toISOString().slice(0, 10); } previa(); });
 async function registrar(enviar) {
   const b = $("res"); b.hidden = false; b.className = "msg"; b.textContent = "Registrando…"; $("envio").hidden = true;
@@ -186,6 +206,8 @@ async function registrar(enviar) {
   const texto = $("det").value || j.detalles;
   const link = "https://wa.me/" + (j.enlace.match(/wa\.me\/(\d+)/) || [])[1] + "?text=" + encodeURIComponent(texto);
   $("envlink").href = link; $("envio").hidden = false;
+  const num = (j.enlace.match(/wa\.me\/(\d+)/) || [])[1], l2 = $("envlink2"), t2 = $("pag").value;
+  if (t2.trim()) { l2.href = "https://wa.me/" + num + "?text=" + encodeURIComponent(t2); l2.style.display = "block"; } else l2.style.display = "none";
   cargarLista();
   if (enviar) { window.location.href = link; }
 }
