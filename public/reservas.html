@@ -58,6 +58,9 @@
       <a class="btn sec" href="/registrar">➕ Registrar reserva</a>
       <button id="excel">📥 Descargar Excel</button>
     </div>
+    <details class="item" id="impBox" style="margin-bottom:12px"><summary style="font-weight:700;cursor:pointer">🧾 Impuesto a la DGI por mes (Airbnb y Booking)</summary>
+      <div class="muted" style="margin:8px 0">Lo que informan las plataformas a la DGI y que pagás vos como anticipo el mes siguiente. Se cuenta por el mes de entrada de cada reserva.</div>
+      <div id="impMeses">Cargando…</div></details>
     <div class="filtros">
       <div><label for="desde">Desde</label><input id="desde" type="date"></div>
       <div><label for="hasta">Hasta</label><input id="hasta" type="date"></div>
@@ -77,6 +80,8 @@
     <label for="edNombre">Huésped principal</label><input id="edNombre" autocomplete="off">
     <div class="row2">
       <div><label for="edTotal">Total (ej. USD 1275)</label><input id="edTotal" autocomplete="off"></div>
+      <div><label for="edCom">Comisión % (vacío = la de la planilla)</label><input id="edCom" inputmode="decimal" autocomplete="off"></div>
+      <div><label for="edImp">Impuesto DGI % (vacío = el de la plataforma)</label><input id="edImp" inputmode="decimal" autocomplete="off"></div>
       <div><label for="edPlat">Plataforma</label>
         <select id="edPlat"><option>WHATS</option><option>AIRBNB</option><option>BOOKING</option><option>TIK TOK</option><option>OTRO</option></select></div>
     </div>
@@ -156,16 +161,28 @@ $("lista").addEventListener("click", e => {
   const x = filas[+b.dataset.ed]; editId = x.id;
   $("edTit").textContent = f(x.entrada) + " → " + f(x.salida) + " · Casa " + x.casas.join(" + ");
   $("edNombre").value = x.cliente.startsWith("+") ? "" : x.cliente;
-  $("edTotal").value = x.totalTxt || ""; $("edPlat").value = x.plataforma || "WHATS";
+  $("edTotal").value = x.totalTxt || ""; $("edPlat").value = x.plataforma || "WHATS"; $("edCom").value = x.comision == null ? "" : x.comision; $("edImp").value = x.impuesto == null ? "" : x.impuesto;
   $("edPais").value = x.pais || ""; $("edCiudad").value = x.ciudad || ""; $("edAuto").value = x.autoElec || ""; $("edSillas").value = x.sillas || ""; $("edObs").value = x.obs || "";
   $("modal").hidden = false;
 });
 $("edCerrar").onclick = () => { $("modal").hidden = true; };
 $("edGuardar").onclick = async () => {
-  const r = await api("/api/admin/reservas/editar", { method: "POST", body: JSON.stringify({ id: editId, cliente: $("edNombre").value, total: $("edTotal").value, plataforma: $("edPlat").value, pais: $("edPais").value, ciudad: $("edCiudad").value, autoElec: $("edAuto").value, sillas: $("edSillas").value, obs: $("edObs").value }) });
+  const r = await api("/api/admin/reservas/editar", { method: "POST", body: JSON.stringify({ id: editId, cliente: $("edNombre").value, total: $("edTotal").value, plataforma: $("edPlat").value, comision: $("edCom").value, impuesto: $("edImp").value, pais: $("edPais").value, ciudad: $("edCiudad").value, autoElec: $("edAuto").value, sillas: $("edSillas").value, obs: $("edObs").value }) });
   if (!r.j.ok) { alert(r.j.mensaje || "No se pudo guardar"); return; }
   $("modal").hidden = true; cargar();
 };
+const MESL = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+async function cargarImpuestos() {
+  const r = await api("/api/admin/impuestos"); if (r.status !== 200) return;
+  const a = r.j;
+  $("impMeses").innerHTML = a.length ? a.map(m => { const [y, mm] = m.mes.split("-").map(Number), [py, pm] = m.paga.split("-").map(Number);
+    return '<div class="item"><div class="fila1"><span>' + MESL[mm] + ' ' + y + '</span><span>' + (m.impuestoUSD ? 'USD ' + m.impuestoUSD : '—') + '</span></div>' +
+      (m.reservas.length ? '<div>' + m.reservas.length + (m.reservas.length === 1 ? ' reserva' : ' reservas') + ' por plataformas · total USD ' + m.totalUSD + ' · comisiones USD ' + m.comisionUSD + '</div>' +
+      '<div><b>A pagar: USD ' + m.impuestoUSD + ' ≈ $ ' + m.impuestoUYU.toLocaleString("es-UY") + ' UYU</b> en ' + MESL[pm] + ' ' + py + ' (anticipo, boleto 2908 código 111)</div>' +
+      '<div class="muted">' + m.reservas.map(x => f(x.entrada) + ' ' + esc(x.plataforma) + ' ' + (x.totalUSD == null ? 's/importe' : 'USD ' + x.totalUSD)).join(' · ') + '</div>' : '') +
+      (m.directasN ? '<div class="muted">Además: ' + m.directasN + ' directa(s) por USD ' + m.directasUSD + ' sin impuesto cargado.</div>' : '') + '</div>'; }).join("") : 'Todavía no hay reservas de Airbnb o Booking registradas.';
+}
+$("impBox").addEventListener("toggle", () => { if ($("impBox").open) cargarImpuestos(); });
 mostrar();
 </script>
 </body>

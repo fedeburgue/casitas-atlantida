@@ -26,14 +26,26 @@
   h2{font-size:16px;margin:28px 0 0}
   .acc{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.acc a.canc{background:#fff;color:#a63b2a;border:1px solid #a63b2a}.acc a{background:var(--acc);color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:600}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  @media (prefers-color-scheme:dark){:root{--ink:#eef1f1;--muted:#9aa5a8;--line:#3a4548;--bg:#14191b;--acc:#5a7480}textarea,input,.msg,.item,button.sec{background:#1d2427}}
+  .row>div{min-width:0}
+  input[type=date]{min-width:0;-webkit-appearance:none;appearance:none;min-height:46px}
+  select{width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+  .chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .chip{margin:0;padding:12px 0;background:#fff;color:var(--acc);border:1px solid var(--line)}
+  .chip.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+  .hint{font-size:13px;color:var(--muted);margin-top:6px}
+  .hint b{color:var(--ink)}.hint button{display:inline;width:auto;margin:0 0 0 6px;padding:5px 10px;font-size:13px}
+  .warn{background:#fff6e5;border:1px solid #e0b252;color:#6b4a00;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:14px}
+  .pre{min-height:300px;font-size:14px}
+  details{margin-top:24px}summary{font-size:14px;color:var(--muted)}
+  .money{display:grid;grid-template-columns:1fr 110px;gap:10px}
+  @media (prefers-color-scheme:dark){:root{--ink:#eef1f1;--muted:#9aa5a8;--line:#3a4548;--bg:#14191b;--acc:#5a7480}textarea,input,select,.chip,.msg,.item,button.sec{background:#1d2427}.chip.on{background:var(--acc)}.warn{background:#3a2f12;color:#f0d9a0}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>Registrar reserva</h1>
   <p class="sub" style="margin-top:0"><a href="/reservas">Ver todas las reservas y descargar Excel →</a></p>
-  <p class="sub">Pegá los detalles que le mandaste al cliente, completá nombre y teléfono, y listo: se bloquean las fechas y te aviso la mañana de la llegada y de la salida.</p>
+  <p class="sub">Completá los datos, revisá el mensaje y tocá un solo botón: se registra la reserva, se bloquean las fechas y se abre WhatsApp con los detalles listos para el huésped.</p>
 
   <div id="login" hidden>
     <label for="pw">Contraseña del panel</label>
@@ -42,15 +54,49 @@
   </div>
 
   <div id="form" hidden>
-    <label for="texto">Detalles de la reserva</label>
-    <textarea id="texto" placeholder="Pegá acá el mensaje: ✅ DETALLES DE LA RESERVA, Casa, Entrada, Salida, Total…"></textarea>
-    <button class="sec" id="pegar" type="button">📋 Pegar lo copiado</button>
+    <label>Casa(s)</label>
+    <div class="chips" id="chips"><button type="button" class="chip" data-c="1">1</button><button type="button" class="chip" data-c="2">2</button><button type="button" class="chip" data-c="3">3</button><button type="button" class="chip" data-c="4">4</button></div>
+    <div class="hint">Tocá una o varias.</div>
+    <div class="row">
+      <div><label for="ent">Entrada</label><input id="ent" type="date"></div>
+      <div><label for="sal">Salida</label><input id="sal" type="date"></div>
+    </div>
+    <div class="row">
+      <div><label for="pers">Personas</label><input id="pers" type="number" inputmode="numeric" min="1" max="20" placeholder="Ej. 4"></div>
+      <div><label for="tot">Total</label><div class="money"><input id="tot" type="text" inputmode="decimal" placeholder="Ej. 720"><select id="mon"><option>USD</option><option>UYU</option></select></div></div>
+    </div>
+    <label for="plat">¿De dónde viene la reserva?</label>
+    <select id="plat"><option value="WHATS">WhatsApp / directa</option><option value="AIRBNB">Airbnb</option><option value="BOOKING">Booking</option><option value="OTRO">Otra</option></select>
+    <div class="row">
+      <div><label for="com">Comisión de la plataforma %</label><input id="com" type="text" inputmode="decimal" value="0"></div>
+      <div><label for="imp">Impuesto DGI %</label><input id="imp" type="text" inputmode="decimal" value="0"></div>
+    </div>
+    <div class="hint" id="gan" hidden></div>
+    <div class="hint" id="sug" hidden></div>
+    <div id="avisos"></div>
     <div class="row">
       <div><label for="nombre">Nombre del cliente</label><input id="nombre" autocomplete="off"></div>
       <div><label for="tel">Teléfono</label><input id="tel" type="tel" inputmode="tel" placeholder="099 123 456" autocomplete="off"></div>
     </div>
-    <button id="reg">Registrar reserva</button>
+    <div class="hint">Si no es de Uruguay, escribilo con el código de país (ej. 5491155551234 o +55 11 99999 8888).</div>
+    <label for="idi">Idioma del mensaje</label>
+    <select id="idi"><option value="auto">Automático (según el teléfono)</option><option value="es">Español</option><option value="en">English</option><option value="pt">Português</option></select>
+
+    <label for="det">Mensaje para el huésped <span style="font-weight:400;color:var(--muted)">(podés editarlo antes de enviar)</span></label>
+    <textarea id="det" class="pre" placeholder="Completá casa y fechas y el mensaje aparece acá."></textarea>
+
+    <button id="regenv">✅ Registrar y enviar al huésped</button>
+    <button class="sec" id="reg" type="button">Solo registrar (sin enviar)</button>
     <div id="res" class="msg" hidden></div>
+    <div id="envio" hidden><a id="envlink" class="btn" style="display:block;margin-top:10px;text-align:center;background:#25a244;color:#fff;text-decoration:none;padding:14px;border-radius:10px;font-weight:600" target="_blank" rel="noopener">📨 Abrir WhatsApp con el mensaje</a></div>
+
+    <details>
+      <summary>Prefiero pegar el mensaje que ya armé</summary>
+      <label for="texto">Detalles de la reserva</label>
+      <textarea id="texto" placeholder="Pegá acá el mensaje: ✅ DETALLES DE LA RESERVA, Casa, Entrada, Salida, Total…"></textarea>
+      <button class="sec" id="pegar" type="button">📋 Pegar lo copiado</button>
+      <button class="sec" id="regp" type="button">Registrar este mensaje (usa nombre y teléfono de arriba)</button>
+    </details>
     <h2>Próximas reservas registradas</h2>
     <div id="lista"></div>
   </div>
@@ -68,7 +114,7 @@ async function cargarLista() {
   const r = await api("/api/admin/reservas");
   if (r.status === 401) { pw = ""; try { localStorage.removeItem("casitas_pw"); } catch (e) {} return mostrar(); }
   const a = r.j;
-  $("lista").innerHTML = a.length ? a.map(x => '<div class="item"><b>' + x.entrada + ' → ' + x.salida + '</b> · Casa ' + x.casas.join(" + ") + '<br>' + (x.cliente || "") + (x.total ? ' · ' + x.total : '') + ((x.enlaceA || x.enlaceB) ? '<div class="acc">' + (x.enlaceA ? '<a href="' + x.enlaceA + '">📨 Enviar instrucciones</a>' : '') + (x.enlaceB ? '<a href="' + x.enlaceB + '">🔑 Enviar códigos</a>' : '') + '</div>' : '') + '<div class="acc"><a href="#" class="canc" data-id="' + x.id + '">✖ Cancelar reserva</a></div></div>').join("") : '<div class="item">Todavía no hay reservas registradas.</div>';
+  $("lista").innerHTML = a.length ? a.map(x => '<div class="item"><b>' + x.entrada + ' → ' + x.salida + '</b> · Casa ' + x.casas.join(" + ") + '<br>' + (x.cliente || "") + (x.total ? ' · ' + x.total : '') + (x.plataforma && x.plataforma !== 'WHATS' ? ' · ' + x.plataforma : '') + ((x.enlaceD || x.enlaceA || x.enlaceB) ? '<div class="acc">' + (x.enlaceD ? '<a href="' + x.enlaceD + '" target="_blank" rel="noopener">✉️ Reenviar detalles</a>' : '') + (x.enlaceA ? '<a href="' + x.enlaceA + '">📨 Enviar instrucciones</a>' : '') + (x.enlaceB ? '<a href="' + x.enlaceB + '">🔑 Enviar códigos</a>' : '') + '</div>' : '') + '<div class="acc"><a href="#" class="canc" data-id="' + x.id + '">✖ Cancelar reserva</a></div></div>').join("") : '<div class="item">Todavía no hay reservas registradas.</div>';
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest && e.target.closest("a.canc"); if (!b) return;
@@ -94,12 +140,62 @@ $("entrar").onclick = async () => {
 $("pegar").onclick = async () => {
   try { $("texto").value = await navigator.clipboard.readText(); } catch (e) { alert("No pude leer lo copiado. Mantené apretado el cuadro de texto y tocá Pegar."); }
 };
-$("reg").onclick = async () => {
+const casas = new Set();
+let COM = { WHATS: 0, AIRBNB: 18.908, BOOKING: 15, OTRO: 0 }, IMP = { WHATS: 0, AIRBNB: 10.5, BOOKING: 10.5, OTRO: 0 };
+function aplicarPlat() { $("com").value = r2(COM[$("plat").value] || 0); $("imp").value = r2(IMP[$("plat").value] || 0); ganancia(); }
+api("/api/admin/comisiones").then(r => { if (r.status === 200) { COM = r.j.comisiones || COM; IMP = r.j.impuestos || IMP; aplicarPlat(); } });
+function r2(x) { return Math.round(x * 100) / 100; }
+function ganancia() {
+  const n = parseFloat(String($("tot").value).replace(",", ".")), c = parseFloat(String($("com").value).replace(",", ".")) || 0, i = parseFloat(String($("imp").value).replace(",", ".")) || 0, g = $("gan");
+  if (!n || isNaN(n)) { g.hidden = true; return; }
+  const m = $("mon").value === "UYU" ? "$ " : "USD ", com = r2(n * c / 100), imp = r2(n * i / 100);
+  g.hidden = false; g.innerHTML = 'Total ' + m + n + (c ? '<br>− comisión de la plataforma (' + r2(c) + '%): ' + m + com : '') + (i ? '<br>− impuesto DGI (' + r2(i) + '%): ' + m + imp + ' <i>(lo pagás vos el mes siguiente)</i>' : '') + '<br>= <b>ganancia neta ' + m + r2(n - com - imp) + '</b>';
+}
+$("plat").addEventListener("change", aplicarPlat);
+["com", "imp", "tot", "mon"].forEach(id => $(id).addEventListener("input", ganancia));
+let editado = false, totalManual = false, sug = null;
+document.querySelectorAll(".chip").forEach(c => c.onclick = () => { const n = +c.dataset.c; casas.has(n) ? casas.delete(n) : casas.add(n); c.classList.toggle("on"); previa(); });
+const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, telefono: $("tel").value, plataforma: $("plat").value, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, registrar: !!reg });
+let tmr = null, seq = 0;
+function previa() { clearTimeout(tmr); tmr = setTimeout(async () => {
+  const n = ++seq;
+  if (!casas.size || !$("ent").value || !$("sal").value) { $("avisos").innerHTML = ""; $("sug").hidden = true; return; }
+  const r = await api("/api/admin/reservas/nueva", { method: "POST", body: JSON.stringify(datos(false)) });
+  if (n !== seq) return;
+  const j = r.j; let av = "";
+  if (!j.ok) { $("avisos").innerHTML = '<div class="warn">' + (j.mensaje || "") + '</div>'; return; }
+  if (j.ocupadas && j.ocupadas.length) av += '<div class="warn">⚠️ Casa ' + j.ocupadas.join(" y ") + ' ya figura ocupada en esas fechas. Revisá que no se superponga.</div>';
+  if (j.minimo) av += '<div class="warn">ℹ️ El mínimo de estadía para esas fechas es de ' + j.minimo + ' noches (esta tiene ' + j.noches + ').</div>';
+  $("avisos").innerHTML = av;
+  sug = j.sugerido;
+  const h = $("sug");
+  if (sug) { h.hidden = false; h.innerHTML = j.noches + ' noches · precio de tu lista: <b>USD ' + sug.usd + '</b> (≈ $ ' + sug.uyu + ' UYU)<button type="button" class="sec" id="usarsug">Usar</button>'; $("usarsug").onclick = () => { $("tot").value = sug.usd; $("mon").value = "USD"; totalManual = true; ganancia(); previa(); }; }
+  else { h.hidden = false; h.textContent = j.noches + " noches · no tengo precio de lista para esas fechas: escribí el total."; }
+  if (!editado) $("det").value = j.detalles;
+  else { /* el mensaje fue editado a mano: no se pisa */ }
+}, 350); }
+["ent", "sal", "pers", "tot", "mon", "tel", "idi"].forEach(id => { $(id).addEventListener("input", previa); $(id).addEventListener("change", previa); });
+$("det").addEventListener("input", () => { editado = true; });
+$("ent").addEventListener("change", () => { if (!$("sal").value || $("sal").value <= $("ent").value) { const d = new Date($("ent").value + "T12:00:00"); d.setDate(d.getDate() + 3); $("sal").value = d.toISOString().slice(0, 10); } previa(); });
+async function registrar(enviar) {
+  const b = $("res"); b.hidden = false; b.className = "msg"; b.textContent = "Registrando…"; $("envio").hidden = true;
+  const r = await api("/api/admin/reservas/nueva", { method: "POST", body: JSON.stringify(datos(true)) });
+  const j = r.j;
+  b.textContent = j.mensaje || j.error || "Error"; b.className = "msg " + (j.ok ? "ok" : "bad");
+  if (!j.ok) return;
+  const texto = $("det").value || j.detalles;
+  const link = "https://wa.me/" + (j.enlace.match(/wa\.me\/(\d+)/) || [])[1] + "?text=" + encodeURIComponent(texto);
+  $("envlink").href = link; $("envio").hidden = false;
+  cargarLista();
+  if (enviar) { window.location.href = link; }
+}
+$("regenv").onclick = () => registrar(true);
+$("reg").onclick = () => registrar(false);
+$("regp").onclick = async () => {
   const b = $("res"); b.hidden = false; b.className = "msg"; b.textContent = "Registrando…";
   const r = await api("/api/admin/reservas", { method: "POST", body: JSON.stringify({ texto: $("texto").value, nombre: $("nombre").value, telefono: $("tel").value }) });
-  b.textContent = (r.j.mensaje || r.j.error || "Error");
-  b.className = "msg " + (r.j.ok ? "ok" : "bad");
-  if (r.j.ok) { $("texto").value = ""; $("nombre").value = ""; $("tel").value = ""; cargarLista(); }
+  b.textContent = (r.j.mensaje || r.j.error || "Error"); b.className = "msg " + (r.j.ok ? "ok" : "bad");
+  if (r.j.ok) { $("texto").value = ""; cargarLista(); }
 };
 mostrar();
 </script>

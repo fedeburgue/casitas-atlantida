@@ -1046,7 +1046,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       const tn = totalNum(r.total), K = r.casas.length;
       r.casas.forEach(c => filas.push({ id: r.id, origen: r.origen || "", casa: c, casas: r.casas, entrada: r.entrada, salida: r.salida, noches: nochesEntre(r.entrada, r.salida),
         cliente: r.cliente || "", telefono: r.telefono || "", total: tn == null ? null : Math.round(tn / K * 100) / 100, totalTxt: r.total || "", personas: r.personas || null,
-        plataforma: r.plataforma || "WHATS", pais: r.pais || paisDe(r.telefono), ciudad: r.ciudad || "", autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "", editable: true }));
+        plataforma: r.plataforma || "WHATS", comision: typeof r.comision === "number" ? r.comision : null, impuesto: typeof r.impuesto === "number" ? r.impuesto : null, pais: r.pais || paisDe(r.telefono), ciudad: r.ciudad || "", autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "", editable: true }));
     }
     if (conAirbnb && external) {
       const cfg = readConfig();
@@ -1098,7 +1098,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         { f: 'IF(B' + r + '<>"",COUNTA($B$5:B' + r + '),"")' }, f.cliente.startsWith("+") ? "" : f.cliente, serial(f.entrada), serial(f.salida),
         { f: 'IF(C' + r + '<>"",TEXT(C' + r + ',"Mmm-aa"),"")' }, { f: 'IF(AND(C' + r + '<>"",D' + r + '<>""),D' + r + "-C" + r + ',"")' }, f.casa,
         f.total == null ? "" : { f: f.total + "/F" + r },
-        { f: 'IF(AND(J' + r + '<>"",L' + r + '<>""),IF(UPPER(L' + r + ')="BOOKING",J' + r + "*$B$3,IF(UPPER(L" + r + ')="AIRBNB",J' + r + '*$C$3,0)),"")' },
+        f.comision != null ? { f: 'IF(J' + r + '<>"",J' + r + "*" + (f.comision / 100) + ',"")' } : { f: 'IF(AND(J' + r + '<>"",L' + r + '<>""),IF(UPPER(L' + r + ')="BOOKING",J' + r + "*$B$3,IF(UPPER(L" + r + ')="AIRBNB",J' + r + '*$C$3,0)),"")' },
         { f: 'IF(AND(F' + r + '<>"",H' + r + '<>""),F' + r + "*H" + r + ',"")' }, { f: 'IF(AND(J' + r + '<>"",I' + r + '<>""),J' + r + "-I" + r + ',"")' },
         f.plataforma, f.pais, f.ciudad, f.autoElec, f.sillas, f.obs,
         { f: 'IF(K' + r + '<>"",ROUND(K' + r + '*40,0),"")' }, { f: 'IF(AND(I' + r + '<>"",J' + r + '<>"",J' + r + '<>0),ROUND(I' + r + "/J" + r + '*100,1),"")' },
@@ -1125,6 +1125,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
     const t = (v, n) => String(v == null ? "" : v).slice(0, n).trim();
     r.cliente = t(b.cliente, 80) || r.cliente; r.total = t(b.total, 40); r.plataforma = t(b.plataforma, 20) || "WHATS"; r.pais = t(b.pais, 20); r.ciudad = t(b.ciudad, 40); r.obs = t(b.obs, 200);
+    { const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); }
     r.autoElec = ["si", "no"].includes(b.autoElec) ? b.autoElec : r.autoElec; r.sillas = ["si", "no"].includes(b.sillas) ? b.sillas : r.sillas;
     guardarRes(arr); res.json({ ok: true, mensaje: "Guardado." });
   });
@@ -1162,9 +1163,101 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       res.json({ ok: true, mensaje: "Reserva cancelada: " + (r.cliente || r.telefono) + ", Casa " + r.casas.join("+") + ", " + fmtLargo(r.entrada) + " → " + fmtLargo(r.salida) + ". Se liberaron " + liberadas + " noches." });
     } catch (e) { res.json({ ok: false, mensaje: "No pude liberar las fechas: " + e.message }); }
   });
+  // Mensaje de "detalles de la reserva" armado desde campos (mismo texto que el del bot)
+  function detallesCampos(c) {
+    const K = c.casas.length, solo3 = K === 1 && c.casas[0] === 3, hay3 = c.casas.includes(3);
+    const mapa = solo3 ? MAPA_CASA3 : hay3 ? "Casa 3: " + MAPA_CASA3 + "\nCasas 1, 2 y 4: " + MAPA_OTRAS : MAPA_OTRAS;
+    const total = c.total ? c.total + (c.aprox ? " (aprox. $ " + c.aprox + ")" : "") + (K > 1 && c.total ? " por las " + K + " casas" : "") : "a confirmar";
+    return [
+      "¡Gracias por elegir Casitas Atlántida! 🏡", "",
+      "✅ *DETALLES DE LA RESERVA*", "",
+      "🏠 " + (K > 1 ? "Casas: " : "Casa: ") + c.casas.join(" y "),
+      "📅 Entrada: " + fmtLargo(c.entrada) + " – desde 14:00 h",
+      "📅 Salida: " + fmtLargo(c.salida) + " – hasta 10:00 h",
+      "💰 Total: " + total, "",
+      "🛏️ Incluye ropa de cama.",
+      "🧴 Traer toallas personales.", "",
+      "🚫 *CONDICIONES IMPORTANTES*", "",
+      "• Alojamiento exclusivo para las personas declaradas.",
+      "• No se permiten fiestas, eventos ni reuniones.",
+      "• Las visitas requieren autorización previa de la administración, aunque no pernocten.", "",
+      "✅ *ACEPTACIÓN:* El huésped declara conocer, aceptar y comprometerse a cumplir estas condiciones durante toda su estadía.", "",
+      "📍 Ubicación: " + mapa, "",
+      "📖 Normas de estadía: " + NORMAS,
+    ].join("\n");
+  }
+  const idiomaDeTel = t => /^(598|54)/.test(t) ? "es" : /^55/.test(t) ? "pt" : t ? "en" : "es";
+  // Vista previa y registro desde la página /registrar (con campos)
+  app.post("/api/admin/reservas/nueva", checkAuth, async (req, res) => {
+    const b = req.body || {};
+    const casas = [...new Set((Array.isArray(b.casas) ? b.casas : []).map(Number))].filter(n => n >= 1 && n <= 4).sort();
+    const fecha = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "";
+    const entrada = fecha(b.entrada), salida = fecha(b.salida);
+    const tel = telUY(b.telefono), nombre = String(b.nombre || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const idioma = /^(es|en|pt)$/.test(b.idioma) ? b.idioma : idiomaDeTel(tel);
+    const falta = [];
+    if (!casas.length) falta.push("la casa");
+    if (!entrada) falta.push("la fecha de entrada");
+    if (!salida) falta.push("la fecha de salida");
+    if (entrada && salida && salida <= entrada) falta.push("fechas válidas (la salida debe ser posterior a la entrada)");
+    if (falta.length) return res.json({ ok: false, incompleto: true, mensaje: "Falta: " + falta.join(", ") + "." });
+    const noches = nochesEntre(entrada, salida);
+    let sugerido = null, ocupadas = [], minimo = null, tasa = null;
+    try {
+      const r2 = await disp(entrada, salida, 0);
+      if (r2.precioTotal) { sugerido = { usd: r2.precioTotal.usd * casas.length, uyu: r2.precioTotal.uyu * casas.length }; tasa = r2.precioTotal.usd ? r2.precioTotal.uyu / r2.precioTotal.usd : null; }
+      ocupadas = casas.filter(id => { const c = (r2.casas || []).find(x => x.id === id); return c && !c.libre; });
+      if (r2.cumpleMinimo === false) minimo = r2.minimoNoches;
+    } catch (e) {}
+    const n = totalNum(b.total), moneda = b.moneda === "UYU" ? "UYU" : "USD";
+    const totalTxt = n == null ? "" : moneda === "UYU" ? "$ " + n + " UYU" : "USD " + n;
+    const aprox = moneda === "USD" && n != null && tasa ? Math.round(n * tasa / 10) * 10 : null;
+    const detEs = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox });
+    const detalles = IDIOMAS.traducir(detEs, idioma);
+    const base = { noches, sugerido, ocupadas, minimo, detalles, idioma };
+    if (!b.registrar) return res.json(Object.assign({ ok: true, preview: true }, base));
+    if (!tel || tel.length < 8) return res.json(Object.assign({ ok: false, mensaje: "Falta el teléfono del cliente (con código de país si no es de Uruguay)." }, base));
+    if (!nombre) return res.json(Object.assign({ ok: false, mensaje: "Falta el nombre del cliente." }, base));
+    let out = "";
+    await registrarReserva(detEs + "\nCliente: " + nombre + " " + tel, async m => { out = m; });
+    const ok = /Reserva registrada|Ya la tenía/.test(out);
+    if (ok) {
+      const arr = leerRes(), r = arr.find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida);
+      if (r) { r.plataforma = ["WHATS", "AIRBNB", "BOOKING", "OTRO"].includes(b.plataforma) ? b.plataforma : "WHATS"; { const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); } if (tasa) r.tasa = Math.round(tasa * 100) / 100; const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); if (b.personas) r.personas = Math.max(1, Math.min(20, +b.personas || 0)) || undefined; if (totalTxt) r.total = totalTxt; r.idioma = idioma; guardarRes(arr); }
+    }
+    res.json(Object.assign({ ok, mensaje: out.replace(/\*/g, ""), enlace: ok ? "https://wa.me/" + tel + "?text=" + encodeURIComponent(detalles) : "" }, base));
+  });
+  // Comisión de cada plataforma e impuesto (IRPF/IRNR, anticipo DGI) en %. Se pueden cambiar en config.business.comisiones / config.business.impuestos
+  const COMIS = () => Object.assign({ WHATS: 0, AIRBNB: 15.5 + 3.408, BOOKING: 15, OTRO: 0 }, ((readConfig().business || {}).comisiones) || {});
+  const IMPTOS = () => Object.assign({ WHATS: 0, AIRBNB: 10.5, BOOKING: 10.5, OTRO: 0 }, ((readConfig().business || {}).impuestos) || {});
+  app.get("/api/admin/comisiones", checkAuth, (req, res) => res.json({ comisiones: COMIS(), impuestos: IMPTOS() }));
+  const TASA_DEF = 40;
+  const totalUSDde = r => { const n = totalNum(r.total); if (n == null) return null; return /uyu|\$/i.test(String(r.total)) && !/usd|u\$s/i.test(String(r.total)) ? n / (r.tasa || TASA_DEF) : n; };
+  const impuestoPct = r => typeof r.impuesto === "number" ? r.impuesto : (IMPTOS()[r.plataforma || "WHATS"] || 0);
+  const comisionPct = r => typeof r.comision === "number" ? r.comision : (COMIS()[r.plataforma || "WHATS"] || 0);
+  // Resumen por mes (según el mes de la entrada): total, comisión e impuesto a pagar a DGI
+  app.get("/api/admin/impuestos", checkAuth, (req, res) => {
+    const meses = {};
+    for (const r of leerRes()) {
+      const usd = totalUSDde(r), mes = r.entrada.slice(0, 7);
+      const m = meses[mes] = meses[mes] || { mes, reservas: [], totalUSD: 0, comisionUSD: 0, impuestoUSD: 0, impuestoUYU: 0, directasN: 0, directasUSD: 0 };
+      const imp = impuestoPct(r);
+      if (!imp) { if (usd != null) { m.directasN++; m.directasUSD += usd; } continue; }
+      const com = usd == null ? 0 : usd * comisionPct(r) / 100, iu = usd == null ? 0 : usd * imp / 100, tasa = r.tasa || TASA_DEF;
+      m.reservas.push({ entrada: r.entrada, salida: r.salida, casas: r.casas, cliente: r.cliente, plataforma: r.plataforma || "", totalUSD: usd == null ? null : Math.round(usd * 100) / 100, impuestoPct: imp, impuestoUSD: Math.round(iu * 100) / 100 });
+      m.totalUSD += usd || 0; m.comisionUSD += com; m.impuestoUSD += iu; m.impuestoUYU += iu * tasa;
+    }
+    const out = Object.values(meses).filter(m => m.reservas.length || m.directasN).sort((a, b) => b.mes.localeCompare(a.mes)).map(m => {
+      const [y, mm] = m.mes.split("-").map(Number), ny = mm === 12 ? y + 1 : y, nm = mm === 12 ? 1 : mm + 1;
+      const r2 = x => Math.round(x * 100) / 100;
+      return Object.assign(m, { totalUSD: r2(m.totalUSD), comisionUSD: r2(m.comisionUSD), impuestoUSD: r2(m.impuestoUSD), impuestoUYU: Math.round(m.impuestoUYU), directasUSD: r2(m.directasUSD), paga: ny + "-" + String(nm).padStart(2, "0") });
+    });
+    res.json(out);
+  });
   app.get("/api/admin/reservas", checkAuth, (req, res) => {
     const hoy = hoyUY();
     res.json(leerRes().filter(r => r.salida >= hoy).sort((x, y) => x.entrada.localeCompare(y.entrada)).map(r => Object.assign({}, r, {
+      enlaceD: "https://wa.me/" + r.telefono + "?text=" + encodeURIComponent(IDIOMAS.traducir(detallesCampos({ casas: r.casas, entrada: r.entrada, salida: r.salida, total: r.total || "" }), r.idioma || idiomaDeTel(r.telefono))),
       enlaceA: mensajeAcceso(r, "A") ? urlEnviar(r.id, "A") : "", enlaceB: !CLAVES_ANTES && mensajeAcceso(r, "B") ? urlEnviar(r.id, "B") : "",
     })));
   });
