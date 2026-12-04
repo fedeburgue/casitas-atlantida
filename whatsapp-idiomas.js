@@ -192,6 +192,14 @@ X("Una vez realizado el pago, enviame el comprobante por acá y la reserva queda
 X("⚠️ El precio en Airbnb puede ser distinto al precio directo, porque incluye la comisión de servicio de la plataforma (15,5% + IVA).", "⚠️ The price on Airbnb may differ from the direct price, because it includes the platform's service fee (15.5% + VAT).", "⚠️ O preço no Airbnb pode ser diferente do preço direto, pois inclui a taxa de serviço da plataforma (15,5% + IVA).");
 P(/^💡 Si preferís pagar con \*tarjeta de crédito\*, podés hacerlo reservando a través de Airbnb:$/, () => "💡 If you prefer to pay by *credit card*, you can do so by booking through Airbnb:", () => "💡 Se preferir pagar com *cartão de crédito*, você pode fazê-lo reservando pelo Airbnb:");
 X("(datos de la cuenta)", "(account details)", "(dados da conta)");
+X("💬 La ubicación de la casa y las normas de estadía te las enviamos en el siguiente mensaje, para que las tengas a mano.", "💬 We'll send you the house location and the stay rules in the next message, so you have them at hand.", "💬 Enviamos a localização da casa e as normas de estadia na próxima mensagem, para você tê-las à mão.");
+X("📌 Cuando lo necesites, tocá un botón para ver la ubicación de tu casa o las normas de estadía:", "📌 Whenever you need them, tap a button to see your house location or the stay rules:", "📌 Quando precisar, toque em um botão para ver a localização da sua casa ou as normas de estadia:");
+X("📍 Ubicación", "📍 Location", "📍 Localização"); X("📖 Normas", "📖 Rules", "📖 Normas");
+X("📍 Casas 1, 2 y 4: https://maps.app.goo.gl/Lpq2exrukpxQosmH7", "📍 Houses 1, 2 and 4: https://maps.app.goo.gl/Lpq2exrukpxQosmH7", "📍 Casas 1, 2 e 4: https://maps.app.goo.gl/Lpq2exrukpxQosmH7");
+P(/^📍 Ubicación de (?:la Casa (\d)|las Casas (.+?)):$/, m => m[1] ? `📍 Location of House ${m[1]}:` : `📍 Location of Houses ${m[2].replace(" y ", " and ")}:`, m => m[1] ? `📍 Localização da Casa ${m[1]}:` : `📍 Localização das Casas ${m[2].replace(" y ", " e ")}:`);
+P(/^📍 Casa (\d): (.+)$/, m => `📍 House ${m[1]}: ${m[2]}`, m => `📍 Casa ${m[1]}: ${m[2]}`);
+P(/^📍 Casas (.+?): (http.+)$/, m => `📍 Houses ${m[1].replace(" y ", " and ")}: ${m[2]}`, m => `📍 Casas ${m[1].replace(" y ", " e ")}: ${m[2]}`);
+P(/^📖 Normas de estadía: (.+)$/, m => `📖 Stay rules: ${m[1]}`, m => `📖 Normas de estadia: ${m[1]}`);
 const pl = (n, s, p) => n == 1 ? s : p;
 const NH = ["", ""];
 P(/^Anoto: \*(.+?)\* \((\d+) noches?\)\.$/, (m) => `Got it: *${m[1]}* (${m[2]} ${pl(m[2], "night", "nights")}).`, (m) => `Anotado: *${m[1]}* (${m[2]} ${pl(m[2], "noite", "noites")}).`);

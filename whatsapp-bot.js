@@ -47,6 +47,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
 
   /* ---------- envío ---------- */
   const cut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  let lastSendError = "";
   async function send(body) {
     if (!TOKEN || !PHONE_ID) { console.error("[wa] faltan WA_TOKEN o WA_PHONE_ID"); return; }
     try {
@@ -55,8 +56,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         headers: { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json" },
         body: JSON.stringify(Object.assign({ messaging_product: "whatsapp" }, body)),
       });
-      if (!r.ok) console.error("[wa] error al enviar desde", phoneCtx.getStore() || PHONE_ID, r.status, (await r.text()).slice(0, 300));
-    } catch (e) { console.error("[wa] fallo de red", e.message); }
+      if (!r.ok) { const tx = (await r.text()).slice(0, 300); console.error("[wa] error al enviar desde", phoneCtx.getStore() || PHONE_ID, r.status, tx); lastSendError = tx; return false; }
+      return true;
+    } catch (e) { console.error("[wa] fallo de red", e.message); lastSendError = e.message; return false; }
   }
   const LANG = to => { const x = sessions && sessions[to]; return (x && x.lang) || "es"; };
   const tr = (to, t) => IDIOMAS.traducir(t, LANG(to));
@@ -312,7 +314,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const r = d.r || {};
     const K = d.multi > 1 ? d.multi : 1;
     const num = casasIds(d).map(id => { const c = (r.casas || []).find(x => x.id === id); return numCasa(c ? c.nombre : id); }).join(" y ");
-    const total = r.precioTotal ? "USD " + (r.precioTotal.usd * K) + " (aprox. $ " + (r.precioTotal.uyu * K) + ")" + (K > 1 ? " por las " + K + " casas" : "") : "a confirmar";
+    const total = r.precioTotal ? "USD " + (r.precioTotal.usd * K) + (K > 1 ? " por las " + K + " casas" : "") : "a confirmar";
     return [
       "¡Gracias por elegir Casitas Atlántida! 🏡", "",
       "✅ *DETALLES DE LA RESERVA*", "",
@@ -327,11 +329,22 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "• No se permiten fiestas, eventos ni reuniones.",
       "• Las visitas requieren autorización previa de la administración, aunque no pernocten.", "",
       "✅ *ACEPTACIÓN:* El huésped declara conocer, aceptar y comprometerse a cumplir estas condiciones durante toda su estadía.", "",
-      "📍 Ubicación: " + (num === "3" ? MAPA_CASA3 : MAPA_OTRAS), "",
-      "📖 Normas de estadía: " + NORMAS,
+      "💬 La ubicación de la casa y las normas de estadía te las enviamos en el siguiente mensaje, para que las tengas a mano.",
     ].join("\n");
   }
-
+  // Mensaje aparte con botones: el cliente toca y ve la ubicación de su casa o las normas cuando las necesite
+  const infoBotones = (to) => buttons(to, "📌 Cuando lo necesites, tocá un botón para ver la ubicación de tu casa o las normas de estadía:", [["info_ubi", "📍 Ubicación"], ["info_normas", "📖 Normas"]]);
+  async function infoRespuesta(from, id) {
+    if (id === "info_normas") return text(from, "📖 Normas de estadía completas:\n" + NORMAS);
+    const r = leerRes().filter(x => x.telefono === from).sort((a, b) => b.entrada.localeCompare(a.entrada))[0];
+    const cs = r && r.casas && r.casas.length ? r.casas : null;
+    if (!cs) return text(from, "📍 Casas 1, 2 y 4: " + MAPA_OTRAS + "\n📍 Casa 3: " + MAPA_CASA3);
+    const otras = cs.filter(c => c !== 3);
+    const L = [];
+    if (otras.length) L.push("📍 Ubicación de " + (otras.length > 1 ? "las Casas " + otras.join(" y ") : "la Casa " + otras[0]) + ":\n" + MAPA_OTRAS);
+    if (cs.includes(3)) L.push("📍 Ubicación de la Casa 3:\n" + MAPA_CASA3);
+    return text(from, L.join("\n\n"));
+  }
 
   /* ---------- preguntas frecuentes (respuestas basadas en el reglamento de estadía) ---------- */
   const FAQ = [
@@ -720,6 +733,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       await avisarDueno("🎤 Te mandó un audio: https://wa.me/" + from + " (el bot no puede escucharlo).", "https://wa.me/" + from, "Audio recibido");
       save(); return;
     }
+    if (id === "info_ubi" || id === "info_normas") { await infoRespuesta(from, id); save(); return; }
     if (s.step === "humano") { save(); return; } // lo atiende una persona; el cliente puede escribir "menu" para volver al asistente
     if (id === "humano" || /(hablar con (alguien|una persona|un humano|el due)|quiero hablar|asesor)/.test(low)) { await derivar(from, s); save(); return; }
 
@@ -924,6 +938,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         } else {
           await text(from, detallesReserva(d));
           try { bloquearTodas(d); registrarDesdeBot(d, from); } catch (e) { console.error("[wa] no se pudieron bloquear las fechas", e.message); }
+          await infoBotones(from);
           const cf = leerConf(); cf[from + ":" + d.entrada + ":" + d.salida] = new Date().toISOString();
           try { fs.writeFileSync(CONF_FILE, JSON.stringify(cf)); } catch (e) {}
           await avisarDueno("✅ RESERVA CONFIRMADA y fechas bloqueadas (Airbnb las toma en su próxima sincronización). Verificá el pago.\n" + resumen(s, from), "https://wa.me/" + from, "Reserva confirmada");
@@ -1120,14 +1135,38 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const rangoDe = q => { const d = /^\d{4}-\d{2}-\d{2}$/.test(String(q.desde || "")) ? q.desde : hoyUY(), h = /^\d{4}-\d{2}-\d{2}$/.test(String(q.hasta || "")) ? q.hasta : "2099-12-31"; return [d, h, q.airbnb === "1" ? "1" : "0"]; };
 
   app.get("/api/admin/reservas/lista", checkAuth, (req, res) => { const [d, h, a] = rangoDe(req.query); res.json(filasReservas(d, h, a === "1")); });
-  app.post("/api/admin/reservas/editar", checkAuth, (req, res) => {
+  // ---- Envío automático a la planilla (Google Sheets + Apps Script) ----
+  const filaPlanilla = (r, c) => {
+    const K = (r.casas || []).length || 1, tn = totalNum(r.total), noches = nochesEntre(r.entrada, r.salida) || 1;
+    return { clave: r.id + ":" + c, cliente: r.cliente || "", entrada: r.entrada, salida: r.salida, casa: c,
+      precioNoche: tn == null ? null : Math.round(tn / K / noches * 100) / 100,
+      plataforma: r.plataforma || "WHATS", comisionPct: typeof r.comision === "number" ? r.comision : null,
+      pais: r.pais || paisDe(r.telefono), ciudad: r.ciudad || "", autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "" };
+  };
+  async function planillaEnviar(reservas, borrar) {
+    const url = process.env.SHEETS_URL, clave = process.env.SHEETS_CLAVE;
+    if (!url || !clave) return { ok: false, mensaje: "Falta conectar la planilla (SHEETS_URL y SHEETS_CLAVE en Render)." };
+    const filas = []; (reservas || []).forEach(r => (r.casas || []).forEach(c => filas.push(filaPlanilla(r, c))));
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ clave, filas, borrar: borrar || [] }), redirect: "follow" });
+      const j = await r.json();
+      return j.ok ? { ok: true, n: j.n } : { ok: false, mensaje: "La planilla respondió: " + (j.error || "error") };
+    } catch (e) { console.error("[planilla]", e.message); return { ok: false, mensaje: "No pude hablar con la planilla: " + e.message }; }
+  }
+  const planillaDe = id => { const r = leerRes().find(x => x.id === id); return r ? planillaEnviar([r]) : Promise.resolve({ ok: false }); };
+  app.post("/api/admin/planilla/sincronizar", checkAuth, async (req, res) => {
+    const r = await planillaEnviar(leerRes().filter(x => x.entrada && x.salida));
+    res.json(r.ok ? { ok: true, mensaje: "✅ Planilla actualizada (" + r.n + " filas)." } : r);
+  });
+  app.get("/api/admin/planilla/estado", checkAuth, (req, res) => res.json({ conectada: !!(process.env.SHEETS_URL && process.env.SHEETS_CLAVE) }));
+  app.post("/api/admin/reservas/editar", checkAuth, async (req, res) => {
     const b = req.body || {}, arr = leerRes(), r = arr.find(x => x.id === String(b.id || ""));
     if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
     const t = (v, n) => String(v == null ? "" : v).slice(0, n).trim();
     r.cliente = t(b.cliente, 80) || r.cliente; r.total = t(b.total, 40); r.plataforma = t(b.plataforma, 20) || "WHATS"; r.pais = t(b.pais, 20); r.ciudad = t(b.ciudad, 40); r.obs = t(b.obs, 200);
     { const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); }
     r.autoElec = ["si", "no"].includes(b.autoElec) ? b.autoElec : r.autoElec; r.sillas = ["si", "no"].includes(b.sillas) ? b.sillas : r.sillas;
-    guardarRes(arr); res.json({ ok: true, mensaje: "Guardado." });
+    guardarRes(arr); planillaDe(r.id).catch(() => {}); res.json({ ok: true, mensaje: "Guardado." });
   });
   app.post("/api/admin/reservas/excel-link", checkAuth, (req, res) => {
     const [d, h, a] = rangoDe(req.body || {}), exp = Date.now() + 10 * 60 * 1000;
@@ -1146,6 +1185,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const arr = leerRes(), r = arr.find(x => x.id === id);
     if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
     const resto = arr.filter(x => x.id !== id);
+    planillaEnviar([], r.casas.map(c => id + ":" + c)).catch(() => {});
     try {
       const cfg = readConfig();
       cfg.availability = cfg.availability || {};
@@ -1167,7 +1207,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   function detallesCampos(c) {
     const K = c.casas.length, solo3 = K === 1 && c.casas[0] === 3, hay3 = c.casas.includes(3);
     const mapa = solo3 ? MAPA_CASA3 : hay3 ? "Casa 3: " + MAPA_CASA3 + "\nCasas 1, 2 y 4: " + MAPA_OTRAS : MAPA_OTRAS;
-    const total = c.total ? c.total + (c.aprox ? " (aprox. $ " + c.aprox + ")" : "") + (K > 1 && c.total ? " por las " + K + " casas" : "") : "a confirmar";
+    const total = c.total ? c.total + (K > 1 && c.total ? " por las " + K + " casas" : "") : "a confirmar";
     return [
       "¡Gracias por elegir Casitas Atlántida! 🏡", "",
       "✅ *DETALLES DE LA RESERVA*", "",
@@ -1175,7 +1215,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "📅 Entrada: " + fmtLargo(c.entrada) + " – desde 14:00 h",
       "📅 Salida: " + fmtLargo(c.salida) + " – hasta 10:00 h",
       "💰 Total: " + total,
-      ...(c.sena ? ["💳 Seña para confirmar: " + c.sena + (c.senaAprox ? " (aprox. $ " + c.senaAprox + ")" : ""), ...(c.saldo ? ["💵 Saldo restante: " + c.saldo] : []), "💬 Te enviamos a continuación los medios de pago para la seña."] : []), "",
+      ...(c.sena ? ["💳 Seña para confirmar: " + c.sena, ...(c.saldo ? ["💵 Saldo restante: " + c.saldo] : []), "💬 Te enviamos a continuación los medios de pago para la seña."] : []), "",
       "🛏️ Incluye ropa de cama.",
       "🧴 Traer toallas personales.", "",
       "🚫 *CONDICIONES IMPORTANTES*", "",
@@ -1183,8 +1223,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "• No se permiten fiestas, eventos ni reuniones.",
       "• Las visitas requieren autorización previa de la administración, aunque no pernocten.", "",
       "✅ *ACEPTACIÓN:* El huésped declara conocer, aceptar y comprometerse a cumplir estas condiciones durante toda su estadía.", "",
-      "📍 Ubicación: " + mapa, "",
-      "📖 Normas de estadía: " + NORMAS,
+      "💬 La ubicación de la casa y las normas de estadía te las enviamos en el siguiente mensaje, para que las tengas a mano.",
     ].join("\n");
   }
   // Seña sugerida: una noche; si la estadía es grande (total > USD 1000) se pide el 30% del total (redondeado a 10 USD)
@@ -1215,7 +1254,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const casas = [...new Set((Array.isArray(b.casas) ? b.casas : []).map(Number))].filter(n => n >= 1 && n <= 4).sort();
     const fecha = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "";
     const entrada = fecha(b.entrada), salida = fecha(b.salida);
-    const tel = telUY(b.telefono), nombre = String(b.nombre || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const tel = telUY(b.telefono), nom1 = String(b.nombre || "").replace(/\s+/g, " ").trim().slice(0, 40), ape = String(b.apellido || "").replace(/\s+/g, " ").trim().slice(0, 40), nombre = (nom1 + " " + ape).trim();
     const idioma = /^(es|en|pt)$/.test(b.idioma) ? b.idioma : idiomaDeTel(tel);
     const falta = [];
     if (!casas.length) falta.push("la casa");
@@ -1249,20 +1288,38 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const detRegistro = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox });
     const detEs = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox, sena: senaTxt, senaAprox, saldo: saldoTxt });
     const detalles = IDIOMAS.traducir(detEs, idioma);
-    const pg = senaTxt ? mensajePagos({ tel, casas, sena: senaTxt + (senaAprox ? " (aprox. $ " + senaAprox + ")" : "") }) : { texto: "", falta: [] };
+    const pg = senaTxt ? mensajePagos({ tel, casas, sena: senaTxt }) : { texto: "", falta: [] };
     const pagos = pg.texto ? IDIOMAS.traducir(pg.texto, idioma) : "";
     const base = { noches, sugerido, ocupadas, minimo, detalles, idioma, pagos, faltanDatosPago: pg.falta, senaSug, senaUsada: senaN, plataforma: plat };
     if (!b.registrar) return res.json(Object.assign({ ok: true, preview: true }, base));
     if (!tel || tel.length < 8) return res.json(Object.assign({ ok: false, mensaje: "Falta el teléfono del cliente (con código de país si no es de Uruguay)." }, base));
-    if (!nombre) return res.json(Object.assign({ ok: false, mensaje: "Falta el nombre del cliente." }, base));
+    if (!nom1 || !ape) return res.json(Object.assign({ ok: false, mensaje: "Falta el " + (!nom1 ? "nombre" : "apellido") + " del cliente." }, base));
     let out = "";
     await registrarReserva(detRegistro + "\nCliente: " + nombre + " " + tel, async m => { out = m; });
     const ok = /Reserva registrada|Ya la tenía/.test(out);
     if (ok) {
       const arr = leerRes(), r = arr.find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida);
-      if (r) { r.plataforma = ["WHATS", "AIRBNB", "BOOKING", "OTRO"].includes(b.plataforma) ? b.plataforma : "WHATS"; { const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); } if (tasa) r.tasa = Math.round(tasa * 100) / 100; const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); if (b.personas) r.personas = Math.max(1, Math.min(20, +b.personas || 0)) || undefined; if (totalTxt) r.total = totalTxt; r.idioma = idioma; if (senaTxt) { r.sena = senaTxt; r.senaMonto = senaN; r.saldo = saldoTxt; } guardarRes(arr); }
+      if (r) { r.plataforma = ["WHATS", "AIRBNB", "BOOKING", "OTRO"].includes(b.plataforma) ? b.plataforma : "WHATS"; { const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); } if (tasa) r.tasa = Math.round(tasa * 100) / 100; const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); if (b.personas) r.personas = Math.max(1, Math.min(20, +b.personas || 0)) || undefined; if (totalTxt) r.total = totalTxt; r.idioma = idioma; r.nombre = nom1; r.apellido = ape; if (senaTxt) { r.sena = senaTxt; r.senaMonto = senaN; r.saldo = saldoTxt; } guardarRes(arr); }
     }
-    res.json(Object.assign({ ok, mensaje: out.replace(/\*/g, ""), enlace: ok ? "https://wa.me/" + tel + "?text=" + encodeURIComponent(detalles) : "" }, base));
+    let planilla = null;
+    if (ok && process.env.SHEETS_URL) { const r2 = leerRes().find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida); if (r2) planilla = await planillaEnviar([r2]); }
+    res.json(Object.assign({ ok, planilla, mensaje: out.replace(/\*/g, "") + (planilla ? (planilla.ok ? "\n📊 Cargada en la planilla." : "\n⚠️ No se cargó en la planilla: " + planilla.mensaje) : ""), enlace: ok ? "https://wa.me/" + tel + "?text=" + encodeURIComponent(detalles) : "" }, base));
+  });
+  // 3.er mensaje: botones de ubicación y normas, enviados por el bot (solo llega si el cliente escribió en las últimas 24 h)
+  app.post("/api/admin/reservas/botones", checkAuth, async (req, res) => {
+    const b = req.body || {}, tel = telUY(b.telefono);
+    if (!tel || tel.length < 8) return res.json({ ok: false, mensaje: "Falta el teléfono." });
+    const idioma = /^(es|en|pt)$/.test(b.idioma) ? b.idioma : idiomaDeTel(tel);
+    const s = sessions[tel] || (sessions[tel] = { step: "inicio", d: {}, ts: Date.now() });
+    s.lang = idioma; save();
+    const ok = await infoBotones(tel);
+    if (ok) return res.json({ ok: true, mensaje: "✅ Mensaje con botones enviado." });
+    const cs = (Array.isArray(b.casas) ? b.casas : []).map(Number).filter(n => n >= 1 && n <= 4), otras = cs.filter(c => c !== 3);
+    const L = [];
+    if (!cs.length || otras.length) L.push("📍 " + (otras.length > 1 ? "Casas " + otras.join(" y ") : otras.length ? "Casa " + otras[0] : "Casas 1, 2 y 4") + ": " + MAPA_OTRAS);
+    if (cs.includes(3)) L.push("📍 Casa 3: " + MAPA_CASA3);
+    L.push("📖 Normas de estadía: " + NORMAS);
+    res.json({ ok: false, mensaje: "WhatsApp no deja enviar botones si el cliente no te escribió en las últimas 24 horas. Te dejo el mismo contenido como enlaces para mandar a mano.", enlace: "https://wa.me/" + tel + "?text=" + encodeURIComponent(IDIOMAS.traducir(L.join("\n"), idioma)) });
   });
   // Comisión de cada plataforma e impuesto (IRPF/IRNR, anticipo DGI) en %. Se pueden cambiar en config.business.comisiones / config.business.impuestos
   const COMIS = () => Object.assign({ WHATS: 0, AIRBNB: 18.91, BOOKING: 15, OTRO: 0 }, ((readConfig().business || {}).comisiones) || {});
@@ -1323,7 +1380,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (!casasIds(d).every(id => { const c2 = (r2.casas || []).find(x => x.id === id); return !!(c2 && c2.libre); })) return pag("Ojo: la casa figura ocupada ⚠️", "Esas fechas ya están ocupadas en tu calendario (en alguna de las casas). No confirmé nada. Revisalo antes de avisarle al cliente.");
     } catch (e) {}
     try { bloquearTodas(d); registrarDesdeBot(d, c); } catch (e) { return pag("No pude bloquear las fechas", "Probá de nuevo en un rato."); }
-    await phoneCtx.run(lead.phoneId || PHONE_ID, () => text(c, detallesReserva(d)));
+    await phoneCtx.run(lead.phoneId || PHONE_ID, async () => { await text(c, detallesReserva(d)); await infoBotones(c); });
     cf[clave] = new Date().toISOString();
     try { fs.writeFileSync(CONF_FILE, JSON.stringify(cf)); } catch (e) {}
     pag("Reserva confirmada ✅", "Bloqueé " + d.casaNombre + " del " + d.entrada + " al " + d.salida + " y le envié los detalles al cliente (+" + c + ").");

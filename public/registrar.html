@@ -80,8 +80,13 @@
     <div class="hint" id="sug" hidden></div>
     <div id="avisos"></div>
     <div class="row">
-      <div><label for="nombre">Nombre del cliente</label><input id="nombre" autocomplete="off"></div>
-      <div><label for="tel">Teléfono</label><input id="tel" type="tel" inputmode="tel" placeholder="099 123 456" autocomplete="off"></div>
+      <div><label for="nombre">Nombre</label><input id="nombre" autocomplete="off"></div>
+      <div><label for="apellido">Apellido</label><input id="apellido" autocomplete="off"></div>
+      <div style="grid-column:1/-1"><label for="cc">Teléfono</label>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:8px">
+          <select id="cc"></select>
+          <input id="tel" type="tel" inputmode="tel" placeholder="99 123 456" autocomplete="off">
+        </div></div>
     </div>
     <div class="hint">Si no es de Uruguay, escribilo con el código de país (ej. 5491155551234 o +55 11 99999 8888).</div>
     <label for="idi">Idioma del mensaje</label>
@@ -98,7 +103,10 @@
     <button id="regenv">✅ Registrar y enviar al huésped</button>
     <button class="sec" id="reg" type="button">Solo registrar (sin enviar)</button>
     <div id="res" class="msg" hidden></div>
-    <div id="envio" hidden><a id="envlink" class="btn" style="display:block;margin-top:10px;text-align:center;background:#25a244;color:#fff;text-decoration:none;padding:14px;border-radius:10px;font-weight:600" target="_blank" rel="noopener">📨 1.º: enviar detalles de la reserva</a><a id="envlink2" class="btn" style="display:none;margin-top:10px;text-align:center;background:#1f7a8c;color:#fff;text-decoration:none;padding:14px;border-radius:10px;font-weight:600" target="_blank" rel="noopener">💳 2.º: enviar medios de pago</a></div>
+    <div id="envio" hidden><a id="envlink" class="btn" style="display:block;margin-top:10px;text-align:center;background:#25a244;color:#fff;text-decoration:none;padding:14px;border-radius:10px;font-weight:600" target="_blank" rel="noopener">📨 1.º: enviar detalles de la reserva</a><a id="envlink2" class="btn" style="display:none;margin-top:10px;text-align:center;background:#1f7a8c;color:#fff;text-decoration:none;padding:14px;border-radius:10px;font-weight:600" target="_blank" rel="noopener">💳 2.º: enviar medios de pago</a>
+      <button id="bot3" type="button" hidden class="btn" style="display:block;width:100%;margin-top:10px;padding:14px;border-radius:10px;font-weight:600">3.º: enviar ubicación y normas (botones)</button>
+      <div id="bot3res" class="msg" style="margin-top:6px"></div>
+</div>
 
     <details>
       <summary>Prefiero pegar el mensaje que ya armé</summary>
@@ -165,7 +173,10 @@ $("plat").addEventListener("change", aplicarPlat);
 ["com", "imp", "tot", "mon"].forEach(id => $(id).addEventListener("input", ganancia));
 let senaAuto = true, pagEditado = false, editado = false, totalManual = false, sug = null;
 document.querySelectorAll(".chip").forEach(c => c.onclick = () => { const n = +c.dataset.c; casas.has(n) ? casas.delete(n) : casas.add(n); c.classList.toggle("on"); previa(); });
-const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, telefono: $("tel").value, plataforma: $("plat").value, sena: $("sena").value, senaAuto: senaAuto, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, registrar: !!reg });
+const PAISES = [["🇺🇾 Uruguay","598"],["🇦🇷 Argentina","54"],["🇧🇷 Brasil","55"],["🇨🇱 Chile","56"],["🇵🇾 Paraguay","595"],["🇺🇸 Estados Unidos / Canadá","1"],["🇪🇸 España","34"],["🇩🇪 Alemania","49"],["🇫🇷 Francia","33"],["🇮🇹 Italia","39"],["🇬🇧 Reino Unido","44"],["🇨🇴 Colombia","57"],["🇵🇪 Perú","51"],["🇲🇽 México","52"],["🇪🇨 Ecuador","593"],["🇧🇴 Bolivia","591"],["🇻🇪 Venezuela","58"],["🇵🇹 Portugal","351"],["🇨🇭 Suiza","41"],["🇳🇱 Países Bajos","31"],["🇧🇪 Bélgica","32"],["🇦🇹 Austria","43"],["🇸🇪 Suecia","46"],["🇮🇱 Israel","972"],["🇦🇺 Australia","61"],["🇯🇵 Japón","81"],["🇨🇳 China","86"],["🇮🇳 India","91"],["🇷🇺 Rusia","7"],["🇿🇦 Sudáfrica","27"]];
+$("cc").innerHTML = PAISES.map(([n, c]) => '<option value="' + c + '">' + n + " (+" + c + ")</option>").join("");
+const telCompleto = () => { let n = $("tel").value.replace(/\D/g, ""); if (!n) return ""; const cc = $("cc").value; if (cc === "598" || cc === "54" || cc === "55") n = n.replace(/^0+/, ""); else n = n.replace(/^0+/, ""); return n.startsWith(cc) && n.length > 9 ? n : cc + n; };
+const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, apellido: $("apellido").value, telefono: telCompleto(), plataforma: $("plat").value, sena: $("sena").value, senaAuto: senaAuto, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, registrar: !!reg });
 let tmr = null, seq = 0;
 function previa() { clearTimeout(tmr); tmr = setTimeout(async () => {
   const n = ++seq;
@@ -192,7 +203,7 @@ function previa() { clearTimeout(tmr); tmr = setTimeout(async () => {
   if (!editado) $("det").value = j.detalles;
   else { /* el mensaje fue editado a mano: no se pisa */ }
 }, 350); }
-["ent", "sal", "pers", "tot", "mon", "tel", "idi", "plat", "sena"].forEach(id => { $(id).addEventListener("input", previa); $(id).addEventListener("change", previa); });
+["ent", "sal", "pers", "tot", "mon", "tel", "cc", "idi", "plat", "sena"].forEach(id => { $(id).addEventListener("input", previa); $(id).addEventListener("change", previa); });
 $("det").addEventListener("input", () => { editado = true; });
 $("pag").addEventListener("input", () => { pagEditado = true; });
 $("sena").addEventListener("input", () => { senaAuto = false; });
@@ -208,6 +219,8 @@ async function registrar(enviar) {
   $("envlink").href = link; $("envio").hidden = false;
   const num = (j.enlace.match(/wa\.me\/(\d+)/) || [])[1], l2 = $("envlink2"), t2 = $("pag").value;
   if (t2.trim()) { l2.href = "https://wa.me/" + num + "?text=" + encodeURIComponent(t2); l2.style.display = "block"; } else l2.style.display = "none";
+  window._ult = { telefono: num, casas: [...casas], idioma: $("idi").value === "auto" ? undefined : $("idi").value };
+  $("bot3").hidden = false; $("bot3res").textContent = "";
   cargarLista();
   if (enviar) { window.location.href = link; }
 }
@@ -215,11 +228,19 @@ $("regenv").onclick = () => registrar(true);
 $("reg").onclick = () => registrar(false);
 $("regp").onclick = async () => {
   const b = $("res"); b.hidden = false; b.className = "msg"; b.textContent = "Registrando…";
-  const r = await api("/api/admin/reservas", { method: "POST", body: JSON.stringify({ texto: $("texto").value, nombre: $("nombre").value, telefono: $("tel").value }) });
+  const r = await api("/api/admin/reservas", { method: "POST", body: JSON.stringify({ texto: $("texto").value, nombre: ($("nombre").value + " " + $("apellido").value).trim(), telefono: telCompleto() }) });
   b.textContent = (r.j.mensaje || r.j.error || "Error"); b.className = "msg " + (r.j.ok ? "ok" : "bad");
   if (r.j.ok) { $("texto").value = ""; cargarLista(); }
 };
 mostrar();
+</script>
+<script>
+$("bot3").onclick = async () => {
+  const o = $("bot3res"); o.textContent = "Enviando…";
+  const r = await api("/api/admin/reservas/botones", { method: "POST", body: JSON.stringify(window._ult) }); const j = r.j;
+  o.innerHTML = ""; o.append(j.mensaje || "Error");
+  if (!j.ok && j.enlace) { const a = document.createElement("a"); a.href = j.enlace; a.target = "_blank"; a.textContent = " Abrir WhatsApp con los enlaces"; o.append(a); }
+};
 </script>
 </body>
 </html>
