@@ -1165,7 +1165,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const t = (v, n) => String(v == null ? "" : v).slice(0, n).trim();
     r.cliente = t(b.cliente, 80) || r.cliente; r.total = t(b.total, 40); r.plataforma = t(b.plataforma, 20) || "WHATS"; r.pais = t(b.pais, 20); r.ciudad = t(b.ciudad, 40); r.obs = t(b.obs, 200);
     { const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); }
-    r.autoElec = ["si", "no"].includes(b.autoElec) ? b.autoElec : r.autoElec; r.sillas = ["si", "no"].includes(b.sillas) ? b.sillas : r.sillas;
+    r.autoElec = ["si", "no"].includes(b.autoElec) ? b.autoElec : r.autoElec; r.sillas = /^(si|no|[1-4])$/.test(String(b.sillas)) ? String(b.sillas) : r.sillas;
     guardarRes(arr); planillaDe(r.id).catch(() => {}); res.json({ ok: true, mensaje: "Guardado." });
   });
   app.post("/api/admin/reservas/excel-link", checkAuth, (req, res) => {
@@ -1299,7 +1299,11 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const ok = /Reserva registrada|Ya la tenía/.test(out);
     if (ok) {
       const arr = leerRes(), r = arr.find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida);
-      if (r) { r.plataforma = ["WHATS", "AIRBNB", "BOOKING", "OTRO"].includes(b.plataforma) ? b.plataforma : "WHATS"; { const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); } if (tasa) r.tasa = Math.round(tasa * 100) / 100; const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); if (b.personas) r.personas = Math.max(1, Math.min(20, +b.personas || 0)) || undefined; if (totalTxt) r.total = totalTxt; r.idioma = idioma; r.nombre = nom1; r.apellido = ape; if (senaTxt) { r.sena = senaTxt; r.senaMonto = senaN; r.saldo = saldoTxt; } guardarRes(arr); }
+      if (r) { r.plataforma = ["WHATS", "AIRBNB", "BOOKING", "OTRO"].includes(b.plataforma) ? b.plataforma : "WHATS"; { const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); } if (tasa) r.tasa = Math.round(tasa * 100) / 100; const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); if (b.personas) r.personas = Math.max(1, Math.min(20, +b.personas || 0)) || undefined; if (totalTxt) r.total = totalTxt; r.idioma = idioma; r.nombre = nom1; r.apellido = ape;
+        { const sn = Math.max(0, Math.min(4, parseInt(b.sillas, 10) || 0)), extra = ["bebe", "nino", "persona"].includes(b.extra) ? b.extra : "";
+          r.mascota = b.mascota === "si" ? "si" : "no"; r.extra = extra; r.autoElec = b.carga === "si" ? "si" : "no"; r.sillas = sn ? String(sn) : "no";
+          r.obs = [r.mascota === "si" ? "mascota" : "", { bebe: "bebé", nino: "niño", persona: "persona extra" }[extra] || ""].filter(Boolean).join(", "); }
+         if (senaTxt) { r.sena = senaTxt; r.senaMonto = senaN; r.saldo = saldoTxt; } guardarRes(arr); }
     }
     let planilla = null;
     if (ok && process.env.SHEETS_URL) { const r2 = leerRes().find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida); if (r2) planilla = await planillaEnviar([r2]); }

@@ -65,6 +65,14 @@
       <div><label for="pers">Personas</label><input id="pers" type="number" inputmode="numeric" min="1" max="20" placeholder="Ej. 4"></div>
       <div><label for="tot">Total</label><div class="money"><input id="tot" type="text" inputmode="decimal" placeholder="Ej. 720"><select id="mon"><option>USD</option><option>UYU</option></select></div></div>
     </div>
+    <div class="row">
+      <div><label for="masc">¿Mascota?</label><select id="masc"><option value="no">No</option><option value="si">Sí</option></select></div>
+      <div><label for="extra">Bebé / niño / persona extra</label><select id="extra"><option value="">Ninguno</option><option value="bebe">Bebé</option><option value="nino">Niño</option><option value="persona">Persona extra</option></select></div>
+    </div>
+    <div class="row">
+      <div><label for="carga">¿Usa carga eléctrica?</label><select id="carga"><option value="no">No</option><option value="si">Sí</option></select></div>
+      <div><label for="sill">Sillas de playa</label><select id="sill"><option value="0">Ninguna</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+    </div>
     <label for="plat">¿De dónde viene la reserva?</label>
     <select id="plat"><option value="WHATS">WhatsApp / directa</option><option value="AIRBNB">Airbnb</option><option value="BOOKING">Booking</option><option value="OTRO">Otra</option></select>
     <div class="row">
@@ -176,7 +184,7 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => { const n = +c
 const PAISES = [["🇺🇾 Uruguay","598"],["🇦🇷 Argentina","54"],["🇧🇷 Brasil","55"],["🇨🇱 Chile","56"],["🇵🇾 Paraguay","595"],["🇺🇸 Estados Unidos / Canadá","1"],["🇪🇸 España","34"],["🇩🇪 Alemania","49"],["🇫🇷 Francia","33"],["🇮🇹 Italia","39"],["🇬🇧 Reino Unido","44"],["🇨🇴 Colombia","57"],["🇵🇪 Perú","51"],["🇲🇽 México","52"],["🇪🇨 Ecuador","593"],["🇧🇴 Bolivia","591"],["🇻🇪 Venezuela","58"],["🇵🇹 Portugal","351"],["🇨🇭 Suiza","41"],["🇳🇱 Países Bajos","31"],["🇧🇪 Bélgica","32"],["🇦🇹 Austria","43"],["🇸🇪 Suecia","46"],["🇮🇱 Israel","972"],["🇦🇺 Australia","61"],["🇯🇵 Japón","81"],["🇨🇳 China","86"],["🇮🇳 India","91"],["🇷🇺 Rusia","7"],["🇿🇦 Sudáfrica","27"]];
 $("cc").innerHTML = PAISES.map(([n, c]) => '<option value="' + c + '">' + n + " (+" + c + ")</option>").join("");
 const telCompleto = () => { let n = $("tel").value.replace(/\D/g, ""); if (!n) return ""; const cc = $("cc").value; if (cc === "598" || cc === "54" || cc === "55") n = n.replace(/^0+/, ""); else n = n.replace(/^0+/, ""); return n.startsWith(cc) && n.length > 9 ? n : cc + n; };
-const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, apellido: $("apellido").value, telefono: telCompleto(), plataforma: $("plat").value, sena: $("sena").value, senaAuto: senaAuto, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, registrar: !!reg });
+const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, apellido: $("apellido").value, mascota: $("masc").value, extra: $("extra").value, carga: $("carga").value, sillas: $("sill").value, telefono: telCompleto(), plataforma: $("plat").value, sena: $("sena").value, senaAuto: senaAuto, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, registrar: !!reg });
 let tmr = null, seq = 0;
 function previa() { clearTimeout(tmr); tmr = setTimeout(async () => {
   const n = ++seq;
