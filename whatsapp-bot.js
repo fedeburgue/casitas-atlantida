@@ -1170,16 +1170,17 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     ["ose_14", "OSE (agua)", "OSE · Casas 1 y 4 (misma cuenta)", "1 y 4"], ["ose_2", "OSE (agua)", "OSE · Casa 2", "2"], ["ose_3", "OSE (agua)", "OSE · Casa 3", "3"],
     ["bk_124", "Comisiones Booking", "Booking · Casas 1, 2 y 4", "1, 2 y 4"], ["bk_3", "Comisiones Booking", "Booking · Casa 3", "3"],
     ["pad_124", "Contribución (padrón)", "Contribución · Casas 1, 2 y 4", "1, 2 y 4"], ["pad_3", "Contribución (padrón)", "Contribución · Casa 3", "3"],
-  ].map(([id, g, n, casa]) => ({ id, g, n, casa, cuenta: "" }));
-  const leerG = () => { try { const j = JSON.parse(fs.readFileSync(GASTOS_FILE, "utf-8")); if (j && j.catalogo) return j; } catch (e) {} return { catalogo: CAT_DEF, meses: [] }; };
+  ].map(([id, g, n, casa]) => ({ id, g, n, casa, cuenta: "", medio: "", moneda: id === "tv_netflix" ? "USD" : "UYU" }));
+  const leerG = () => { try { const j = JSON.parse(fs.readFileSync(GASTOS_FILE, "utf-8")); if (j && j.catalogo) { j.catalogo.forEach(c => { if (!c.moneda) c.moneda = c.id === "tv_netflix" ? "USD" : "UYU"; if (c.medio == null) c.medio = ""; }); return j; } } catch (e) {} return { catalogo: CAT_DEF, meses: [] }; };
   const guardarG = j => { try { fs.writeFileSync(GASTOS_FILE, JSON.stringify(j, null, 2)); return true; } catch (e) { return false; } };
   const numAR = v => { let t = String(v == null ? "" : v).replace(/[^\d.,-]/g, ""); if (!t) return null; if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", "."); else if (t.includes(",")) t = t.replace(",", "."); else if (/\.\d{3}$/.test(t)) t = t.replace(/\./g, ""); const n = parseFloat(t); return isNaN(n) ? null : n; };
   const r2 = n => Math.round(n * 100) / 100;
   function filasGasto(G, m) {
     const cat = Object.fromEntries(G.catalogo.map(c => [c.id, c])), tasa = m.tasa || 40, F = [];
     for (const id of Object.keys(m.pagos || {})) {
-      const c = cat[id], p = m.pagos[id]; if (!c || p.pesos == null) continue;
-      F.push({ tipo: "Fijo", categoria: c.g, concepto: c.n, casa: c.casa, cuenta: c.cuenta || "", pesos: p.pesos, usdIngresado: null, totalUsd: r2(p.pesos / tasa), nota: p.nota || "" });
+      const c = cat[id], p = m.pagos[id]; if (!c || p.monto == null) continue;
+      const usd = p.moneda === "USD", nota = [c.medio ? "Medio de pago: " + c.medio : "", p.nota || ""].filter(Boolean).join(" · ");
+      F.push({ tipo: "Fijo", categoria: c.g, concepto: c.n, casa: c.casa, cuenta: c.cuenta || "", pesos: usd ? null : p.monto, usdIngresado: usd ? p.monto : null, totalUsd: r2(usd ? p.monto : p.monto / tasa), nota });
     }
     for (const v of (m.variables || [])) F.push({ tipo: v.tipo === "inversion" ? "Variable · Inversión" : "Variable · Gasto", categoria: v.tipo === "inversion" ? "Inversión" : "Gasto variable", concepto: v.concepto, casa: v.casa || "", cuenta: "", pesos: v.pesos, usdIngresado: v.usd, totalUsd: r2((v.pesos || 0) / tasa + (v.usd || 0)), nota: v.nota || "" });
     return { mes: m.mes, tasa, filas: F };
@@ -1188,7 +1189,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   app.post("/api/admin/gastos/servicio", checkAuth, (req, res) => {
     const b = req.body || {}, G = leerG(), n = String(b.nombre || "").trim().slice(0, 80), g = String(b.grupo || "Otros").trim().slice(0, 40) || "Otros";
     if (!n) return res.json({ ok: false, mensaje: "Poné el nombre del servicio." });
-    G.catalogo.push({ id: "x" + Date.now().toString(36), g, n, casa: String(b.casa || "").trim().slice(0, 30), cuenta: String(b.cuenta || "").trim().slice(0, 40) });
+    G.catalogo.push({ id: "x" + Date.now().toString(36), g, n, casa: String(b.casa || "").trim().slice(0, 30), cuenta: String(b.cuenta || "").trim().slice(0, 40), medio: "", moneda: b.moneda === "USD" ? "USD" : "UYU" });
     res.json(guardarG(G) ? { ok: true, mensaje: "Servicio agregado." } : { ok: false, mensaje: "No pude guardar." });
   });
   app.post("/api/admin/gastos/quitar", checkAuth, (req, res) => {
@@ -1202,7 +1203,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     for (const c of G.catalogo) {
       const it = (b.pagos || {})[c.id] || {};
       if (typeof it.cuenta === "string") c.cuenta = it.cuenta.trim().slice(0, 40);
-      const m = numAR(it.pesos); if (m != null) pagos[c.id] = { pesos: m, nota: String(it.nota || "").slice(0, 120) };
+      if (typeof it.medio === "string") c.medio = it.medio.trim().slice(0, 40);
+      if (it.moneda === "USD" || it.moneda === "UYU") c.moneda = it.moneda;
+      const m = numAR(it.monto); if (m != null) pagos[c.id] = { monto: m, moneda: c.moneda || "UYU", nota: String(it.nota || "").slice(0, 120) };
     }
     const variables = (Array.isArray(b.variables) ? b.variables : []).map(v => ({ concepto: String(v.concepto || "").trim().slice(0, 80), tipo: v.tipo === "inversion" ? "inversion" : "gasto", casa: String(v.casa || "").slice(0, 20), pesos: numAR(v.pesos), usd: numAR(v.usd), nota: String(v.nota || "").slice(0, 120) })).filter(v => v.concepto && (v.pesos != null || v.usd != null)).map(v => Object.assign(v, { pesos: v.pesos || 0, usd: v.usd || 0 }));
     const m = { mes, tasa, pagos, variables, actualizado: new Date().toISOString() }, i = G.meses.findIndex(x => x.mes === mes);

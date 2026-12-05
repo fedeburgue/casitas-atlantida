@@ -71,7 +71,7 @@
       <div><label for="mes">Mes</label><input id="mes" type="month"></div>
       <div><label for="tasa">Dólar ($ por USD)</label><input id="tasa" type="text" inputmode="decimal" value="40"></div>
     </div>
-    <p class="hint">Cargá en <b>pesos</b> lo que pagaste en el mes. Lo que no pagaste, dejalo vacío.</p>
+    <p class="hint">Cargá lo que pagaste en el mes, en pesos o en dólares (Netflix ya viene en USD). Lo que no pagaste, dejalo vacío.</p>
     <div id="servicios"></div>
 
     <details><summary>＋ Agregar un servicio nuevo a la lista</summary>
@@ -112,10 +112,12 @@ function pintarServicios(m) {
   const grupos = []; CAT.forEach(c => { if (!grupos.includes(c.g)) grupos.push(c.g); });
   $("grupos").innerHTML = grupos.map(g => '<option value="' + esc(g) + '">').join("");
   $("servicios").innerHTML = grupos.map(g => "<h3>" + esc(g) + "</h3>" + CAT.filter(c => c.g === g).map(c => {
-    const p = m && m.pagos && m.pagos[c.id];
+    const p = m && m.pagos && m.pagos[c.id], mo = (p && p.moneda) || c.moneda || "UYU";
     return '<div class="sv"><div class="t"><span>' + esc(c.n) + '</span><button class="x" data-quitar="' + c.id + '" type="button">quitar</button></div>' +
       '<div class="g2"><div><label>N.º de cuenta</label><input data-k="' + c.id + '" data-f="cuenta" value="' + esc(c.cuenta) + '" placeholder="—"></div>' +
-      '<div><label>Pagado este mes ($)</label><input data-k="' + c.id + '" data-f="pesos" inputmode="decimal" value="' + (p ? esc(p.pesos) : "") + '" placeholder="0"></div></div></div>';
+      '<div><label>Medio de pago</label><input data-k="' + c.id + '" data-f="medio" value="' + esc(c.medio) + '" placeholder="Ej. Tarjeta OCA"></div></div>' +
+      '<div class="g2" style="grid-template-columns:1fr 96px"><div><label>Pagado este mes</label><input data-k="' + c.id + '" data-f="monto" inputmode="decimal" value="' + (p ? esc(p.monto) : "") + '" placeholder="0"></div>' +
+      '<div><label>Moneda</label><select data-k="' + c.id + '" data-f="moneda"><option value="UYU"' + (mo === "UYU" ? " selected" : "") + '>$ UYU</option><option value="USD"' + (mo === "USD" ? " selected" : "") + '>USD</option></select></div></div></div>';
   }).join("")).join("");
 }
 function pintarVars() {
@@ -135,10 +137,10 @@ function leer() {
 }
 function totales() {
   const pagos = leer(), tasa = num($("tasa").value) || 40;
-  let fijos = 0; Object.values(pagos).forEach(p => { const n = num(p.pesos); if (n != null) fijos += n; });
+  let fijos = 0, fijosU = 0; Object.values(pagos).forEach(p => { const n = num(p.monto); if (n != null) { if (p.moneda === "USD") fijosU += n; else fijos += n; } });
   let vp = 0, vu = 0, inv = 0; VARS.forEach(v => { const p = num(v.pesos) || 0, u = num(v.usd) || 0; vp += p; vu += u; if (v.tipo === "inversion") inv += p / tasa + u; });
-  const totalUsd = (fijos + vp) / tasa + vu;
-  $("tot").innerHTML = "Servicios fijos <b>$ " + fmt(fijos) + "</b><br>Variables <b>$ " + fmt(vp) + (vu ? " + USD " + fmt(vu) : "") + "</b>" + (inv ? "<br>De las cuales inversión <b>≈ USD " + fmt(inv) + "</b>" : "") + "<br><span style='font-size:17px'>Total del mes <b>≈ USD " + fmt(totalUsd) + "</b></span>";
+  const totalUsd = (fijos + vp) / tasa + vu + fijosU;
+  $("tot").innerHTML = "Servicios fijos <b>$ " + fmt(fijos) + (fijosU ? " + USD " + fmt(fijosU) : "") + "</b><br>Variables <b>$ " + fmt(vp) + (vu ? " + USD " + fmt(vu) : "") + "</b>" + (inv ? "<br>De las cuales inversión <b>≈ USD " + fmt(inv) + "</b>" : "") + "<br><span style='font-size:17px'>Total del mes <b>≈ USD " + fmt(totalUsd) + "</b></span>";
 }
 document.addEventListener("input", totales); document.addEventListener("change", totales);
 function rellenar() {
