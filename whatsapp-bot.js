@@ -1226,7 +1226,11 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (it.moneda === "USD" || it.moneda === "UYU") c.moneda = it.moneda;
       let m = numAR(it.monto), rep = null;
       if (REPARTO[c.id] && it.reparto) { rep = {}; let t = 0; for (const k of REPARTO[c.id]) { const v = numAR(it.reparto[k]); if (v != null) { rep[k] = v; t += v; } } if (Object.keys(rep).length) m = r2(t); else rep = null; }
-      if (m != null) pagos[c.id] = { monto: m, moneda: c.moneda || "UYU", medio: c.medio || "", desc: c.medio === "BROU" ? Math.min(numAR(it.desc) || 0, m) : 0, reparto: rep || undefined, nota: String(it.nota || "").slice(0, 120) };
+      if (m != null) {
+        const dsc = c.medio === "BROU" ? Math.min(numAR(it.desc) || 0, m) : 0;
+        if (dsc > 0 && m > 0) c.descPct = Math.round(dsc / m * 1e6) / 1e4; // % real que descuenta el BROU en este servicio: sirve para estimar los meses siguientes
+        pagos[c.id] = { monto: m, moneda: c.moneda || "UYU", medio: c.medio || "", desc: dsc, reparto: rep || undefined, nota: String(it.nota || "").slice(0, 120) };
+      }
     }
     const variables = (Array.isArray(b.variables) ? b.variables : []).map(v => ({ concepto: String(v.concepto || "").trim().slice(0, 80), tipo: v.tipo === "inversion" ? "inversion" : "gasto", casa: String(v.casa || "").slice(0, 20), pesos: numAR(v.pesos), usd: numAR(v.usd), nota: String(v.nota || "").slice(0, 120) })).filter(v => v.concepto && (v.pesos != null || v.usd != null)).map(v => Object.assign(v, { pesos: v.pesos || 0, usd: v.usd || 0 }));
     const m = { mes, tasa, pagos, variables, actualizado: new Date().toISOString() }, i = G.meses.findIndex(x => x.mes === mes);
