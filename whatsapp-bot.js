@@ -1143,12 +1143,12 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       plataforma: r.plataforma || "WHATS", comisionPct: typeof r.comision === "number" ? r.comision : null,
       pais: r.pais || paisDe(r.telefono), ciudad: r.ciudad || "", autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "" };
   };
-  async function planillaEnviar(reservas, borrar) {
+  async function planillaEnviar(reservas, borrar, gastos) {
     const url = process.env.SHEETS_URL, clave = process.env.SHEETS_CLAVE;
     if (!url || !clave) return { ok: false, mensaje: "Falta conectar la planilla (SHEETS_URL y SHEETS_CLAVE en Render)." };
     const filas = []; (reservas || []).forEach(r => (r.casas || []).forEach(c => filas.push(filaPlanilla(r, c))));
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ clave, filas, borrar: borrar || [] }), redirect: "follow" });
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ clave, filas, borrar: borrar || [], gastos: gastos || [] }), redirect: "follow" });
       const j = await r.json();
       return j.ok ? { ok: true, n: j.n } : { ok: false, mensaje: "La planilla respondió: " + (j.error || "error") };
     } catch (e) { console.error("[planilla]", e.message); return { ok: false, mensaje: "No pude hablar con la planilla: " + e.message }; }
@@ -1157,6 +1157,65 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   app.post("/api/admin/planilla/sincronizar", checkAuth, async (req, res) => {
     const r = await planillaEnviar(leerRes().filter(x => x.entrada && x.salida));
     res.json(r.ok ? { ok: true, mensaje: "✅ Planilla actualizada (" + r.n + " filas)." } : r);
+  });
+  // ---- Gastos mensuales: servicios fijos (con cuenta y casa) + gastos variables (gasto / inversión) ----
+  const GASTOS_FILE = path.join(DATA_DIR, "wa-gastos2.json");
+  const CAT_DEF = [
+    ["tv_directv", "Streaming / TV", "DirecTV (DGO + Prime Video)", "Todas"], ["tv_netflix", "Streaming / TV", "Netflix", "Todas"],
+    ["tv_disney", "Streaming / TV", "Disney+", "Todas"], ["tv_hbo", "Streaming / TV", "HBO Max", "Todas"],
+    ["seg_1", "Seguro Observa", "Seguro Observa · Casa 1", "1"], ["seg_2", "Seguro Observa", "Seguro Observa · Casa 2", "2"],
+    ["seg_3", "Seguro Observa", "Seguro Observa · Casa 3", "3"], ["seg_4", "Seguro Observa", "Seguro Observa · Casa 4", "4"],
+    ["antel_124", "ANTEL", "ANTEL · Casas 1, 2 y 4 (una sola factura)", "1, 2 y 4"], ["antel_3", "ANTEL", "ANTEL · Casa 3", "3"],
+    ["ute_1", "UTE (luz)", "UTE · Casa 1", "1"], ["ute_2", "UTE (luz)", "UTE · Casa 2", "2"], ["ute_3", "UTE (luz)", "UTE · Casa 3", "3"], ["ute_4", "UTE (luz)", "UTE · Casa 4", "4"],
+    ["ose_14", "OSE (agua)", "OSE · Casas 1 y 4 (misma cuenta)", "1 y 4"], ["ose_2", "OSE (agua)", "OSE · Casa 2", "2"], ["ose_3", "OSE (agua)", "OSE · Casa 3", "3"],
+    ["bk_124", "Comisiones Booking", "Booking · Casas 1, 2 y 4", "1, 2 y 4"], ["bk_3", "Comisiones Booking", "Booking · Casa 3", "3"],
+    ["pad_124", "Contribución (padrón)", "Contribución · Casas 1, 2 y 4", "1, 2 y 4"], ["pad_3", "Contribución (padrón)", "Contribución · Casa 3", "3"],
+  ].map(([id, g, n, casa]) => ({ id, g, n, casa, cuenta: "" }));
+  const leerG = () => { try { const j = JSON.parse(fs.readFileSync(GASTOS_FILE, "utf-8")); if (j && j.catalogo) return j; } catch (e) {} return { catalogo: CAT_DEF, meses: [] }; };
+  const guardarG = j => { try { fs.writeFileSync(GASTOS_FILE, JSON.stringify(j, null, 2)); return true; } catch (e) { return false; } };
+  const numAR = v => { let t = String(v == null ? "" : v).replace(/[^\d.,-]/g, ""); if (!t) return null; if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", "."); else if (t.includes(",")) t = t.replace(",", "."); else if (/\.\d{3}$/.test(t)) t = t.replace(/\./g, ""); const n = parseFloat(t); return isNaN(n) ? null : n; };
+  const r2 = n => Math.round(n * 100) / 100;
+  function filasGasto(G, m) {
+    const cat = Object.fromEntries(G.catalogo.map(c => [c.id, c])), tasa = m.tasa || 40, F = [];
+    for (const id of Object.keys(m.pagos || {})) {
+      const c = cat[id], p = m.pagos[id]; if (!c || p.pesos == null) continue;
+      F.push({ tipo: "Fijo", categoria: c.g, concepto: c.n, casa: c.casa, cuenta: c.cuenta || "", pesos: p.pesos, usdIngresado: null, totalUsd: r2(p.pesos / tasa), nota: p.nota || "" });
+    }
+    for (const v of (m.variables || [])) F.push({ tipo: v.tipo === "inversion" ? "Variable · Inversión" : "Variable · Gasto", categoria: v.tipo === "inversion" ? "Inversión" : "Gasto variable", concepto: v.concepto, casa: v.casa || "", cuenta: "", pesos: v.pesos, usdIngresado: v.usd, totalUsd: r2((v.pesos || 0) / tasa + (v.usd || 0)), nota: v.nota || "" });
+    return { mes: m.mes, tasa, filas: F };
+  }
+  app.get("/api/admin/gastos", checkAuth, (req, res) => { const G = leerG(); res.json({ catalogo: G.catalogo, meses: G.meses.slice().sort((a, b) => b.mes.localeCompare(a.mes)), tasaSugerida: (G.meses.slice().sort((a, b) => b.mes.localeCompare(a.mes))[0] || {}).tasa || 40 }); });
+  app.post("/api/admin/gastos/servicio", checkAuth, (req, res) => {
+    const b = req.body || {}, G = leerG(), n = String(b.nombre || "").trim().slice(0, 80), g = String(b.grupo || "Otros").trim().slice(0, 40) || "Otros";
+    if (!n) return res.json({ ok: false, mensaje: "Poné el nombre del servicio." });
+    G.catalogo.push({ id: "x" + Date.now().toString(36), g, n, casa: String(b.casa || "").trim().slice(0, 30), cuenta: String(b.cuenta || "").trim().slice(0, 40) });
+    res.json(guardarG(G) ? { ok: true, mensaje: "Servicio agregado." } : { ok: false, mensaje: "No pude guardar." });
+  });
+  app.post("/api/admin/gastos/quitar", checkAuth, (req, res) => {
+    const G = leerG(); G.catalogo = G.catalogo.filter(c => c.id !== String((req.body || {}).id || ""));
+    res.json(guardarG(G) ? { ok: true } : { ok: false });
+  });
+  app.post("/api/admin/gastos", checkAuth, async (req, res) => {
+    const b = req.body || {}, mes = String(b.mes || "");
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) return res.json({ ok: false, mensaje: "Elegí el mes." });
+    const G = leerG(), tasa = numAR(b.tasa) || 40, pagos = {};
+    for (const c of G.catalogo) {
+      const it = (b.pagos || {})[c.id] || {};
+      if (typeof it.cuenta === "string") c.cuenta = it.cuenta.trim().slice(0, 40);
+      const m = numAR(it.pesos); if (m != null) pagos[c.id] = { pesos: m, nota: String(it.nota || "").slice(0, 120) };
+    }
+    const variables = (Array.isArray(b.variables) ? b.variables : []).map(v => ({ concepto: String(v.concepto || "").trim().slice(0, 80), tipo: v.tipo === "inversion" ? "inversion" : "gasto", casa: String(v.casa || "").slice(0, 20), pesos: numAR(v.pesos), usd: numAR(v.usd), nota: String(v.nota || "").slice(0, 120) })).filter(v => v.concepto && (v.pesos != null || v.usd != null)).map(v => Object.assign(v, { pesos: v.pesos || 0, usd: v.usd || 0 }));
+    const m = { mes, tasa, pagos, variables, actualizado: new Date().toISOString() }, i = G.meses.findIndex(x => x.mes === mes);
+    if (i >= 0) G.meses[i] = m; else G.meses.push(m);
+    if (!guardarG(G)) return res.json({ ok: false, mensaje: "No pude guardar." });
+    const fz = filasGasto(G, m), totUsd = r2(fz.filas.reduce((t, f) => t + f.totalUsd, 0)), totUyu = r2(fz.filas.reduce((t, f) => t + (f.pesos || 0) + (f.usdIngresado || 0) * tasa, 0));
+    let msg = "✅ Mes " + mes + " guardado.\nTotal: $ " + totUyu.toLocaleString("es-UY") + " (≈ USD " + totUsd + ")";
+    if (process.env.SHEETS_URL) { const r = await planillaEnviar([], [], [fz]); msg += r.ok ? "\n📊 Cargado en la planilla (hoja Gastos Detalle)." : "\n⚠️ No se cargó en la planilla: " + r.mensaje; }
+    res.json({ ok: true, mensaje: msg });
+  });
+  app.post("/api/admin/gastos/sincronizar", checkAuth, async (req, res) => {
+    const G = leerG(), r = await planillaEnviar([], [], G.meses.map(m => filasGasto(G, m)));
+    res.json(r.ok ? { ok: true, mensaje: "✅ Planilla de gastos actualizada." } : r);
   });
   app.get("/api/admin/planilla/estado", checkAuth, (req, res) => res.json({ conectada: !!(process.env.SHEETS_URL && process.env.SHEETS_CLAVE) }));
   app.post("/api/admin/reservas/editar", checkAuth, async (req, res) => {
