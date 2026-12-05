@@ -1163,8 +1163,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const CAT_DEF = [
     ["tv_directv", "Streaming / TV", "DirecTV (DGO + Prime Video)", "Todas"], ["tv_netflix", "Streaming / TV", "Netflix", "Todas"],
     ["tv_disney", "Streaming / TV", "Disney+", "Todas"], ["tv_hbo", "Streaming / TV", "HBO Max", "Todas"],
-    ["seg_1", "Seguro Observa", "Seguro Observa · Casa 1", "1"], ["seg_2", "Seguro Observa", "Seguro Observa · Casa 2", "2"],
-    ["seg_3", "Seguro Observa", "Seguro Observa · Casa 3", "3"], ["seg_4", "Seguro Observa", "Seguro Observa · Casa 4", "4"],
+    ["seg_all", "Seguro Observa", "Seguro Observa · Las 4 casas (un solo pago)", "1, 2, 3 y 4"],
     ["antel_124", "ANTEL", "ANTEL · Casas 1, 2 y 4 (una sola factura)", "1, 2 y 4"], ["antel_3", "ANTEL", "ANTEL · Casa 3", "3"],
     ["ute_12", "UTE (luz)", "UTE · Casas 1 y 2 (misma cuenta)", "1 y 2"], ["ute_3", "UTE (luz)", "UTE · Casa 3", "3"], ["ute_4", "UTE (luz)", "UTE · Casa 4", "4"],
     ["ose_14", "OSE (agua)", "OSE · Casas 1 y 4 (misma cuenta)", "1 y 4"], ["ose_2", "OSE (agua)", "OSE · Casa 2", "2"], ["ose_3", "OSE (agua)", "OSE · Casa 3", "3"],
@@ -1172,14 +1171,18 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     ["pad_124", "Contribución (padrón)", "Contribución · Casas 1, 2 y 4", "1, 2 y 4"], ["pad_3", "Contribución (padrón)", "Contribución · Casa 3", "3"],
   ].map(([id, g, n, casa]) => ({ id, g, n, casa, cuenta: "", medio: "", moneda: id === "tv_netflix" ? "USD" : "UYU" }));
   const MEDIOS = ["BROU", "OCA", "AMEX", "Efectivo", "Redes de cobranza", "Prex", "Otro"];
-  const REPARTO = { ute_12: ["1", "2"], antel_124: ["1", "2", "4"], ose_14: ["1", "4"], bk_124: ["1", "2", "4"], pad_124: ["1", "2", "4"] };
+  const REPARTO = {}; // ya no se reparte por casa: se carga el total de la factura compartida
   const leerG = () => { try { const j = JSON.parse(fs.readFileSync(GASTOS_FILE, "utf-8")); if (j && j.catalogo) {
       const usado = id => (j.meses || []).some(m => m.pagos && m.pagos[id]);
       if (j.catalogo.some(c => c.id === "ute_1") && j.catalogo.some(c => c.id === "ute_2") && !usado("ute_1") && !usado("ute_2") && !j.catalogo.some(c => c.id === "ute_12")) {
         const a = j.catalogo.find(c => c.id === "ute_1"), b = j.catalogo.find(c => c.id === "ute_2");
         j.catalogo = j.catalogo.filter(c => c.id !== "ute_2"); a.id = "ute_12"; a.n = "UTE · Casas 1 y 2 (misma cuenta)"; a.casa = "1 y 2"; a.cuenta = a.cuenta || b.cuenta || "";
       }
-      j.catalogo.forEach(c => { if (!c.moneda) c.moneda = c.id === "tv_netflix" ? "USD" : "UYU"; if (c.medio == null) c.medio = ""; if (REPARTO[c.id]) c.reparto = REPARTO[c.id]; });
+      if (["seg_1", "seg_2", "seg_3", "seg_4"].every(id => j.catalogo.some(c => c.id === id)) && !["seg_1", "seg_2", "seg_3", "seg_4"].some(usado) && !j.catalogo.some(c => c.id === "seg_all")) {
+        const a = j.catalogo.find(c => c.id === "seg_1"); j.catalogo = j.catalogo.filter(c => !["seg_2", "seg_3", "seg_4"].includes(c.id));
+        a.id = "seg_all"; a.n = "Seguro Observa · Las 4 casas (un solo pago)"; a.casa = "1, 2, 3 y 4";
+      }
+      j.catalogo.forEach(c => { delete c.reparto; delete c.descPct; if (!c.moneda) c.moneda = c.id === "tv_netflix" ? "USD" : "UYU"; if (c.medio == null) c.medio = ""; if (REPARTO[c.id]) c.reparto = REPARTO[c.id]; });
       return j; } } catch (e) {} return { catalogo: CAT_DEF.map(c => Object.assign({}, c, REPARTO[c.id] ? { reparto: REPARTO[c.id] } : {})), meses: [] }; };
   const guardarG = j => { try { fs.writeFileSync(GASTOS_FILE, JSON.stringify(j, null, 2)); return true; } catch (e) { return false; } };
   const numAR = v => { let t = String(v == null ? "" : v).replace(/[^\d.,-]/g, ""); if (!t) return null; if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", "."); else if (t.includes(",")) t = t.replace(",", "."); else if (/\.\d{3}$/.test(t)) t = t.replace(/\./g, ""); const n = parseFloat(t); return isNaN(n) ? null : n; };
@@ -1190,17 +1193,14 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const usd = (mon, n) => r2(mon === "USD" ? n : n / tasa);
     for (const id of Object.keys(m.pagos || {})) {
       const c = cat[id], p = m.pagos[id]; if (!c || p.monto == null) continue;
-      const medio = p.medio != null ? p.medio : (c.medio || ""), mon = p.moneda === "USD" ? "USD" : "UYU", desc = medio === "BROU" ? (p.desc || 0) : 0, nota = [medio ? "Medio de pago: " + medio : "", p.nota || ""].filter(Boolean).join(" · ");
-      const partes = p.reparto && Object.keys(p.reparto).length ? Object.keys(p.reparto).map(k => [k, p.reparto[k]]) : [[c.casa, p.monto]];
-      for (const [casa, f] of partes) {
-        const d = r2(p.monto ? desc * f / p.monto : 0), neto = r2(f - d);
-        F.push({ tipo: "Fijo", categoria: c.g, concepto: c.n, casa: partes.length > 1 ? "Casa " + casa : c.casa, cuenta: c.cuenta || "", moneda: mon, factura: f, descuento: d || null, pagado: neto, totalUsd: usd(mon, neto), nota });
-      }
+      const medio = p.medio != null ? p.medio : (c.medio || ""), mon = p.moneda === "USD" ? "USD" : "UYU";
+      const nota = [medio ? "Medio de pago: " + medio : "", medio === "BROU" ? "Monto con descuento Ley 19.210 aplicado" : "", p.nota || ""].filter(Boolean).join(" · ");
+      F.push({ tipo: "Fijo", categoria: c.g, concepto: c.n, casa: c.casa, cuenta: c.cuenta || "", moneda: mon, pagado: p.monto, totalUsd: usd(mon, p.monto), nota });
     }
     for (const v of (m.variables || [])) {
       const t = v.tipo === "inversion" ? ["Variable · Inversión", "Inversión"] : ["Variable · Gasto", "Gasto variable"];
-      if (v.pesos) F.push({ tipo: t[0], categoria: t[1], concepto: v.concepto, casa: v.casa || "", cuenta: "", moneda: "UYU", factura: v.pesos, descuento: null, pagado: v.pesos, totalUsd: usd("UYU", v.pesos), nota: v.nota || "" });
-      if (v.usd) F.push({ tipo: t[0], categoria: t[1], concepto: v.concepto, casa: v.casa || "", cuenta: "", moneda: "USD", factura: v.usd, descuento: null, pagado: v.usd, totalUsd: r2(v.usd), nota: v.nota || "" });
+      if (v.pesos) F.push({ tipo: t[0], categoria: t[1], concepto: v.concepto, casa: v.casa || "", cuenta: "", moneda: "UYU", pagado: v.pesos, totalUsd: usd("UYU", v.pesos), nota: v.nota || "" });
+      if (v.usd) F.push({ tipo: t[0], categoria: t[1], concepto: v.concepto, casa: v.casa || "", cuenta: "", moneda: "USD", pagado: v.usd, totalUsd: r2(v.usd), nota: v.nota || "" });
     }
     return { mes: m.mes, tasa, filas: F };
   }
@@ -1224,13 +1224,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (typeof it.cuenta === "string") c.cuenta = it.cuenta.trim().slice(0, 40);
       if (typeof it.medio === "string" && (MEDIOS.includes(it.medio) || it.medio === "")) c.medio = it.medio; // queda como medio habitual del servicio
       if (it.moneda === "USD" || it.moneda === "UYU") c.moneda = it.moneda;
-      let m = numAR(it.monto), rep = null;
-      if (REPARTO[c.id] && it.reparto) { rep = {}; let t = 0; for (const k of REPARTO[c.id]) { const v = numAR(it.reparto[k]); if (v != null) { rep[k] = v; t += v; } } if (Object.keys(rep).length) m = r2(t); else rep = null; }
-      if (m != null) {
-        const dsc = c.medio === "BROU" ? Math.min(numAR(it.desc) || 0, m) : 0;
-        if (dsc > 0 && m > 0) c.descPct = Math.round(dsc / m * 1e6) / 1e4; // % real que descuenta el BROU en este servicio: sirve para estimar los meses siguientes
-        pagos[c.id] = { monto: m, moneda: c.moneda || "UYU", medio: c.medio || "", desc: dsc, reparto: rep || undefined, nota: String(it.nota || "").slice(0, 120) };
-      }
+      const m = numAR(it.monto);
+      if (m != null) pagos[c.id] = { monto: m, moneda: c.moneda || "UYU", medio: c.medio || "", nota: String(it.nota || "").slice(0, 120) };
     }
     const variables = (Array.isArray(b.variables) ? b.variables : []).map(v => ({ concepto: String(v.concepto || "").trim().slice(0, 80), tipo: v.tipo === "inversion" ? "inversion" : "gasto", casa: String(v.casa || "").slice(0, 20), pesos: numAR(v.pesos), usd: numAR(v.usd), nota: String(v.nota || "").slice(0, 120) })).filter(v => v.concepto && (v.pesos != null || v.usd != null)).map(v => Object.assign(v, { pesos: v.pesos || 0, usd: v.usd || 0 }));
     const m = { mes, tasa, pagos, variables, actualizado: new Date().toISOString() }, i = G.meses.findIndex(x => x.mes === mes);
