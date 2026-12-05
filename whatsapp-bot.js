@@ -1166,23 +1166,41 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     ["seg_1", "Seguro Observa", "Seguro Observa · Casa 1", "1"], ["seg_2", "Seguro Observa", "Seguro Observa · Casa 2", "2"],
     ["seg_3", "Seguro Observa", "Seguro Observa · Casa 3", "3"], ["seg_4", "Seguro Observa", "Seguro Observa · Casa 4", "4"],
     ["antel_124", "ANTEL", "ANTEL · Casas 1, 2 y 4 (una sola factura)", "1, 2 y 4"], ["antel_3", "ANTEL", "ANTEL · Casa 3", "3"],
-    ["ute_1", "UTE (luz)", "UTE · Casa 1", "1"], ["ute_2", "UTE (luz)", "UTE · Casa 2", "2"], ["ute_3", "UTE (luz)", "UTE · Casa 3", "3"], ["ute_4", "UTE (luz)", "UTE · Casa 4", "4"],
+    ["ute_12", "UTE (luz)", "UTE · Casas 1 y 2 (misma cuenta)", "1 y 2"], ["ute_3", "UTE (luz)", "UTE · Casa 3", "3"], ["ute_4", "UTE (luz)", "UTE · Casa 4", "4"],
     ["ose_14", "OSE (agua)", "OSE · Casas 1 y 4 (misma cuenta)", "1 y 4"], ["ose_2", "OSE (agua)", "OSE · Casa 2", "2"], ["ose_3", "OSE (agua)", "OSE · Casa 3", "3"],
     ["bk_124", "Comisiones Booking", "Booking · Casas 1, 2 y 4", "1, 2 y 4"], ["bk_3", "Comisiones Booking", "Booking · Casa 3", "3"],
     ["pad_124", "Contribución (padrón)", "Contribución · Casas 1, 2 y 4", "1, 2 y 4"], ["pad_3", "Contribución (padrón)", "Contribución · Casa 3", "3"],
   ].map(([id, g, n, casa]) => ({ id, g, n, casa, cuenta: "", medio: "", moneda: id === "tv_netflix" ? "USD" : "UYU" }));
-  const leerG = () => { try { const j = JSON.parse(fs.readFileSync(GASTOS_FILE, "utf-8")); if (j && j.catalogo) { j.catalogo.forEach(c => { if (!c.moneda) c.moneda = c.id === "tv_netflix" ? "USD" : "UYU"; if (c.medio == null) c.medio = ""; }); return j; } } catch (e) {} return { catalogo: CAT_DEF, meses: [] }; };
+  const REPARTO = { ute_12: ["1", "2"], antel_124: ["1", "2", "4"], ose_14: ["1", "4"], bk_124: ["1", "2", "4"], pad_124: ["1", "2", "4"] };
+  const leerG = () => { try { const j = JSON.parse(fs.readFileSync(GASTOS_FILE, "utf-8")); if (j && j.catalogo) {
+      const usado = id => (j.meses || []).some(m => m.pagos && m.pagos[id]);
+      if (j.catalogo.some(c => c.id === "ute_1") && j.catalogo.some(c => c.id === "ute_2") && !usado("ute_1") && !usado("ute_2") && !j.catalogo.some(c => c.id === "ute_12")) {
+        const a = j.catalogo.find(c => c.id === "ute_1"), b = j.catalogo.find(c => c.id === "ute_2");
+        j.catalogo = j.catalogo.filter(c => c.id !== "ute_2"); a.id = "ute_12"; a.n = "UTE · Casas 1 y 2 (misma cuenta)"; a.casa = "1 y 2"; a.cuenta = a.cuenta || b.cuenta || "";
+      }
+      j.catalogo.forEach(c => { if (!c.moneda) c.moneda = c.id === "tv_netflix" ? "USD" : "UYU"; if (c.medio == null) c.medio = ""; if (REPARTO[c.id]) c.reparto = REPARTO[c.id]; });
+      return j; } } catch (e) {} return { catalogo: CAT_DEF, meses: [] }; };
   const guardarG = j => { try { fs.writeFileSync(GASTOS_FILE, JSON.stringify(j, null, 2)); return true; } catch (e) { return false; } };
   const numAR = v => { let t = String(v == null ? "" : v).replace(/[^\d.,-]/g, ""); if (!t) return null; if (t.includes(",") && t.includes(".")) t = t.replace(/\./g, "").replace(",", "."); else if (t.includes(",")) t = t.replace(",", "."); else if (/\.\d{3}$/.test(t)) t = t.replace(/\./g, ""); const n = parseFloat(t); return isNaN(n) ? null : n; };
   const r2 = n => Math.round(n * 100) / 100;
+  // Convierte un mes en filas para la planilla: factura, descuento (Ley 19.210) y pagado neto, en la moneda del servicio
   function filasGasto(G, m) {
     const cat = Object.fromEntries(G.catalogo.map(c => [c.id, c])), tasa = m.tasa || 40, F = [];
+    const usd = (mon, n) => r2(mon === "USD" ? n : n / tasa);
     for (const id of Object.keys(m.pagos || {})) {
       const c = cat[id], p = m.pagos[id]; if (!c || p.monto == null) continue;
-      const usd = p.moneda === "USD", nota = [c.medio ? "Medio de pago: " + c.medio : "", p.nota || ""].filter(Boolean).join(" · ");
-      F.push({ tipo: "Fijo", categoria: c.g, concepto: c.n, casa: c.casa, cuenta: c.cuenta || "", pesos: usd ? null : p.monto, usdIngresado: usd ? p.monto : null, totalUsd: r2(usd ? p.monto : p.monto / tasa), nota });
+      const mon = p.moneda === "USD" ? "USD" : "UYU", desc = p.desc || 0, nota = [c.medio ? "Medio de pago: " + c.medio : "", p.nota || ""].filter(Boolean).join(" · ");
+      const partes = p.reparto && Object.keys(p.reparto).length ? Object.keys(p.reparto).map(k => [k, p.reparto[k]]) : [[c.casa, p.monto]];
+      for (const [casa, f] of partes) {
+        const d = r2(p.monto ? desc * f / p.monto : 0), neto = r2(f - d);
+        F.push({ tipo: "Fijo", categoria: c.g, concepto: c.n, casa: partes.length > 1 ? "Casa " + casa : c.casa, cuenta: c.cuenta || "", moneda: mon, factura: f, descuento: d || null, pagado: neto, totalUsd: usd(mon, neto), nota });
+      }
     }
-    for (const v of (m.variables || [])) F.push({ tipo: v.tipo === "inversion" ? "Variable · Inversión" : "Variable · Gasto", categoria: v.tipo === "inversion" ? "Inversión" : "Gasto variable", concepto: v.concepto, casa: v.casa || "", cuenta: "", pesos: v.pesos, usdIngresado: v.usd, totalUsd: r2((v.pesos || 0) / tasa + (v.usd || 0)), nota: v.nota || "" });
+    for (const v of (m.variables || [])) {
+      const t = v.tipo === "inversion" ? ["Variable · Inversión", "Inversión"] : ["Variable · Gasto", "Gasto variable"];
+      if (v.pesos) F.push({ tipo: t[0], categoria: t[1], concepto: v.concepto, casa: v.casa || "", cuenta: "", moneda: "UYU", factura: v.pesos, descuento: null, pagado: v.pesos, totalUsd: usd("UYU", v.pesos), nota: v.nota || "" });
+      if (v.usd) F.push({ tipo: t[0], categoria: t[1], concepto: v.concepto, casa: v.casa || "", cuenta: "", moneda: "USD", factura: v.usd, descuento: null, pagado: v.usd, totalUsd: r2(v.usd), nota: v.nota || "" });
+    }
     return { mes: m.mes, tasa, filas: F };
   }
   app.get("/api/admin/gastos", checkAuth, (req, res) => { const G = leerG(); res.json({ catalogo: G.catalogo, meses: G.meses.slice().sort((a, b) => b.mes.localeCompare(a.mes)), tasaSugerida: (G.meses.slice().sort((a, b) => b.mes.localeCompare(a.mes))[0] || {}).tasa || 40 }); });
@@ -1205,13 +1223,15 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (typeof it.cuenta === "string") c.cuenta = it.cuenta.trim().slice(0, 40);
       if (typeof it.medio === "string") c.medio = it.medio.trim().slice(0, 40);
       if (it.moneda === "USD" || it.moneda === "UYU") c.moneda = it.moneda;
-      const m = numAR(it.monto); if (m != null) pagos[c.id] = { monto: m, moneda: c.moneda || "UYU", nota: String(it.nota || "").slice(0, 120) };
+      let m = numAR(it.monto), rep = null;
+      if (REPARTO[c.id] && it.reparto) { rep = {}; let t = 0; for (const k of REPARTO[c.id]) { const v = numAR(it.reparto[k]); if (v != null) { rep[k] = v; t += v; } } if (Object.keys(rep).length) m = r2(t); else rep = null; }
+      if (m != null) pagos[c.id] = { monto: m, moneda: c.moneda || "UYU", desc: Math.min(numAR(it.desc) || 0, m), reparto: rep || undefined, nota: String(it.nota || "").slice(0, 120) };
     }
     const variables = (Array.isArray(b.variables) ? b.variables : []).map(v => ({ concepto: String(v.concepto || "").trim().slice(0, 80), tipo: v.tipo === "inversion" ? "inversion" : "gasto", casa: String(v.casa || "").slice(0, 20), pesos: numAR(v.pesos), usd: numAR(v.usd), nota: String(v.nota || "").slice(0, 120) })).filter(v => v.concepto && (v.pesos != null || v.usd != null)).map(v => Object.assign(v, { pesos: v.pesos || 0, usd: v.usd || 0 }));
     const m = { mes, tasa, pagos, variables, actualizado: new Date().toISOString() }, i = G.meses.findIndex(x => x.mes === mes);
     if (i >= 0) G.meses[i] = m; else G.meses.push(m);
     if (!guardarG(G)) return res.json({ ok: false, mensaje: "No pude guardar." });
-    const fz = filasGasto(G, m), totUsd = r2(fz.filas.reduce((t, f) => t + f.totalUsd, 0)), totUyu = r2(fz.filas.reduce((t, f) => t + (f.pesos || 0) + (f.usdIngresado || 0) * tasa, 0));
+    const fz = filasGasto(G, m), totUsd = r2(fz.filas.reduce((t, f) => t + f.totalUsd, 0)), totUyu = r2(fz.filas.reduce((t, f) => t + (f.moneda === "USD" ? f.pagado * tasa : f.pagado), 0));
     let msg = "✅ Mes " + mes + " guardado.\nTotal: $ " + totUyu.toLocaleString("es-UY") + " (≈ USD " + totUsd + ")";
     if (process.env.SHEETS_URL) { const r = await planillaEnviar([], [], [fz]); msg += r.ok ? "\n📊 Cargado en la planilla (hoja Gastos Detalle)." : "\n⚠️ No se cargó en la planilla: " + r.mensaje; }
     res.json({ ok: true, mensaje: msg });

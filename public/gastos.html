@@ -71,7 +71,7 @@
       <div><label for="mes">Mes</label><input id="mes" type="month"></div>
       <div><label for="tasa">Dólar ($ por USD)</label><input id="tasa" type="text" inputmode="decimal" value="40"></div>
     </div>
-    <p class="hint">Cargá lo que pagaste en el mes, en pesos o en dólares (Netflix ya viene en USD). Lo que no pagaste, dejalo vacío.</p>
+    <p class="hint">Cargá la factura y, si pagaste con débito, el descuento de la Ley 19.210: el sistema calcula lo que realmente pagaste. En las facturas compartidas, poné el cargo de cada casa. Lo que no pagaste, dejalo vacío.</p>
     <div id="servicios"></div>
 
     <details><summary>＋ Agregar un servicio nuevo a la lista</summary>
@@ -111,13 +111,18 @@ const fmt = n => n.toLocaleString("es-UY", { minimumFractionDigits: 0, maximumFr
 function pintarServicios(m) {
   const grupos = []; CAT.forEach(c => { if (!grupos.includes(c.g)) grupos.push(c.g); });
   $("grupos").innerHTML = grupos.map(g => '<option value="' + esc(g) + '">').join("");
+  const campo = (id, f, lab, val, ph, extra) => '<div><label>' + lab + '</label><input data-k="' + id + '" data-f="' + f + '" inputmode="decimal" value="' + esc(val) + '" placeholder="' + (ph || "0") + '"' + (extra || "") + '></div>';
   $("servicios").innerHTML = grupos.map(g => "<h3>" + esc(g) + "</h3>" + CAT.filter(c => c.g === g).map(c => {
-    const p = m && m.pagos && m.pagos[c.id], mo = (p && p.moneda) || c.moneda || "UYU";
-    return '<div class="sv"><div class="t"><span>' + esc(c.n) + '</span><button class="x" data-quitar="' + c.id + '" type="button">quitar</button></div>' +
+    const p = m && m.pagos && m.pagos[c.id], mo = (p && p.moneda) || c.moneda || "UYU", rp = (p && p.reparto) || {};
+    let h = '<div class="sv"><div class="t"><span>' + esc(c.n) + '</span><button class="x" data-quitar="' + c.id + '" type="button">quitar</button></div>' +
       '<div class="g2"><div><label>N.º de cuenta</label><input data-k="' + c.id + '" data-f="cuenta" value="' + esc(c.cuenta) + '" placeholder="—"></div>' +
-      '<div><label>Medio de pago</label><input data-k="' + c.id + '" data-f="medio" value="' + esc(c.medio) + '" placeholder="Ej. Tarjeta OCA"></div></div>' +
-      '<div class="g2" style="grid-template-columns:1fr 96px"><div><label>Pagado este mes</label><input data-k="' + c.id + '" data-f="monto" inputmode="decimal" value="' + (p ? esc(p.monto) : "") + '" placeholder="0"></div>' +
-      '<div><label>Moneda</label><select data-k="' + c.id + '" data-f="moneda"><option value="UYU"' + (mo === "UYU" ? " selected" : "") + '>$ UYU</option><option value="USD"' + (mo === "USD" ? " selected" : "") + '>USD</option></select></div></div></div>';
+      '<div><label>Medio de pago</label><input data-k="' + c.id + '" data-f="medio" value="' + esc(c.medio) + '" placeholder="Ej. Débito BROU"></div></div>';
+    if (c.reparto) h += '<div class="g2" style="grid-template-columns:repeat(' + c.reparto.length + ',1fr)">' + c.reparto.map(k => campo(c.id, "r_" + k, "Cargo Casa " + k, rp[k] == null ? "" : rp[k])).join("") + '</div>';
+    h += '<div class="g2" style="grid-template-columns:' + (c.reparto ? "" : "1fr ") + '1fr 96px">' + (c.reparto ? "" : campo(c.id, "monto", "Factura", p ? p.monto : "")) +
+      campo(c.id, "desc", "Descuento Ley 19.210", p && p.desc ? p.desc : "") +
+      '<div><label>Moneda</label><select data-k="' + c.id + '" data-f="moneda"><option value="UYU"' + (mo === "UYU" ? " selected" : "") + '>$ UYU</option><option value="USD"' + (mo === "USD" ? " selected" : "") + '>USD</option></select></div></div>' +
+      '<div class="hint" id="pg_' + c.id + '"></div></div>';
+    return h;
   }).join("")).join("");
 }
 function pintarVars() {
@@ -131,16 +136,33 @@ function pintarVars() {
 }
 function leer() {
   const pagos = {};
-  document.querySelectorAll("[data-k]").forEach(el => { const k = el.dataset.k; pagos[k] = pagos[k] || {}; pagos[k][el.dataset.f] = el.value; });
+  document.querySelectorAll("[data-k]").forEach(el => {
+    const k = el.dataset.k, f = el.dataset.f; pagos[k] = pagos[k] || {};
+    if (f.startsWith("r_")) { pagos[k].reparto = pagos[k].reparto || {}; pagos[k].reparto[f.slice(2)] = el.value; } else pagos[k][f] = el.value;
+  });
   document.querySelectorAll("[data-v]").forEach(el => { VARS[+el.dataset.v][el.dataset.f] = el.value; });
   return pagos;
 }
+function netoDe(p) {
+  let f = num(p.monto);
+  if (p.reparto) { const v = Object.values(p.reparto).map(num).filter(x => x != null); if (v.length) f = v.reduce((a, b) => a + b, 0); }
+  if (f == null) return null;
+  const d = Math.min(num(p.desc) || 0, f);
+  return { f, d, n: f - d };
+}
 function totales() {
   const pagos = leer(), tasa = num($("tasa").value) || 40;
-  let fijos = 0, fijosU = 0; Object.values(pagos).forEach(p => { const n = num(p.monto); if (n != null) { if (p.moneda === "USD") fijosU += n; else fijos += n; } });
+  let fijos = 0, fijosU = 0, ahorro = 0;
+  Object.keys(pagos).forEach(k => {
+    const p = pagos[k], r = netoDe(p), el = $("pg_" + k); if (!el) return;
+    if (!r) { el.textContent = ""; return; }
+    const sim = p.moneda === "USD" ? "USD " : "$ ";
+    el.innerHTML = "Factura <b>" + sim + fmt(r.f) + "</b> − descuento <b>" + sim + fmt(r.d) + "</b> = pagado <b>" + sim + fmt(r.n) + "</b>";
+    if (p.moneda === "USD") fijosU += r.n; else { fijos += r.n; ahorro += r.d; }
+  });
   let vp = 0, vu = 0, inv = 0; VARS.forEach(v => { const p = num(v.pesos) || 0, u = num(v.usd) || 0; vp += p; vu += u; if (v.tipo === "inversion") inv += p / tasa + u; });
   const totalUsd = (fijos + vp) / tasa + vu + fijosU;
-  $("tot").innerHTML = "Servicios fijos <b>$ " + fmt(fijos) + (fijosU ? " + USD " + fmt(fijosU) : "") + "</b><br>Variables <b>$ " + fmt(vp) + (vu ? " + USD " + fmt(vu) : "") + "</b>" + (inv ? "<br>De las cuales inversión <b>≈ USD " + fmt(inv) + "</b>" : "") + "<br><span style='font-size:17px'>Total del mes <b>≈ USD " + fmt(totalUsd) + "</b></span>";
+  $("tot").innerHTML = "Servicios fijos (pagado) <b>$ " + fmt(fijos) + (fijosU ? " + USD " + fmt(fijosU) : "") + "</b>" + (ahorro ? "<br>Descuento Ley 19.210 <b>$ " + fmt(ahorro) + "</b>" : "") + "<br>Variables <b>$ " + fmt(vp) + (vu ? " + USD " + fmt(vu) : "") + "</b>" + (inv ? "<br>De las cuales inversión <b>≈ USD " + fmt(inv) + "</b>" : "") + "<br><span style='font-size:17px'>Total del mes <b>≈ USD " + fmt(totalUsd) + "</b></span>";
 }
 document.addEventListener("input", totales); document.addEventListener("change", totales);
 function rellenar() {
