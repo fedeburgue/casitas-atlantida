@@ -36,7 +36,10 @@ if (!fs.existsSync(DATA_FILE)) fs.copyFileSync(SEED_FILE, DATA_FILE);
 
 app.use(cors());
 app.use(express.json({ limit: "2mb", verify: (req, res, buf) => { req.rawBody = buf; } }));
-app.use("/uploads", express.static(UPLOAD_DIR));
+// Las fotos y videos subidos tienen nombre único: el navegador los puede guardar 30 días (el sitio carga más rápido).
+app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "30d", immutable: true }));
+// SEO: portada con título, descripción y datos para Google; robots.txt y sitemap.xml (ver seo.js).
+require("./seo")(app, { readConfig, PUBLIC_DIR, DATA_FILE });
 app.use(express.static(PUBLIC_DIR));
 // La página de reservas es una vista del mismo sitio: /reservar entrega el mismo archivo.
 app.get("/reservar", (req, res) => res.sendFile(path.join(PUBLIC_DIR, "index.html")));

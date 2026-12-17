@@ -101,6 +101,8 @@
   Rg(/^Hola! Quiero reservar la (.+?) del (\S+) al (\S+) \((\d+) noches\) para (\d+) personas?\.(?: Precio estimado: USD (.+)\.)?$/, function (m) { return "Hi! I'd like to book " + m[1].replace(/^Casa /, "House ") + " from " + m[2] + " to " + m[3] + " (" + m[4] + " nights) for " + m[5] + " " + pl(m[5], "person", "people") + "." + (m[6] ? " Estimated price: USD " + m[6] + "." : ""); }, function (m) { return "Olá! Gostaria de reservar a " + m[1] + " de " + m[2] + " a " + m[3] + " (" + m[4] + " noites) para " + m[5] + " " + pl(m[5], "pessoa", "pessoas") + "." + (m[6] ? " Preço estimado: USD " + m[6] + "." : ""); });
   Rg(/^Hola! Quiero consultar (?:por )?disponibilidad en (.+)\.$/, function (m) { return "Hi! I'd like to check availability at " + m[1] + "."; }, function (m) { return "Olá! Gostaria de consultar a disponibilidade na " + m[1] + "."; });
   X("Casitas Atlántida", "Casitas Atlántida", "Casitas Atlántida");
+  X("Alquiler de casas en Atlántida, Uruguay | Casitas Atlántida", "Vacation rentals in Atlántida, Uruguay | Casitas Atlántida", "Aluguel de casas em Atlántida, Uruguai | Casitas Atlántida");
+  X("Reservas online | Casitas Atlántida", "Book online | Casitas Atlántida", "Reservas online | Casitas Atlántida");
   X("Casitas Atlántida — Alquiler temporal frente al mar", "Casitas Atlántida — Beachfront vacation rentals", "Casitas Atlántida — Aluguel de temporada de frente para o mar");
   X("Atlántida, Canelones, Uruguay", "Atlántida, Canelones, Uruguay", "Atlántida, Canelones, Uruguai");
   var DOW = { Lu: ["Mo", "Se"], Ma: ["Tu", "Te"], Mi: ["We", "Qu"], Ju: ["Th", "Qu"], Vi: ["Fr", "Se"], "Sá": ["Sa", "Sá"], Do: ["Su", "Do"] };
@@ -108,7 +110,9 @@
   /* ---- motor ---- */
   var KEY = "casitas_lang", EXTRA = {}, lang = "es", ORIG = new WeakMap(), ORIGA = new WeakMap(), falt = {};
   try { var q = new URLSearchParams(location.search).get("lang"); lang = q || localStorage.getItem(KEY) || ""; } catch (e) {}
-  if (!/^(es|en|pt)$/.test(lang)) { var n = (navigator.language || "es").toLowerCase(); lang = n.indexOf("pt") === 0 ? "pt" : n.indexOf("en") === 0 ? "en" : "es"; }
+  // Los buscadores (Google, WhatsApp, etc.) ven la portada en español; los idiomas tienen su propia dirección (?lang=en / ?lang=pt).
+  var esBot = /bot|crawl|spider|slurp|lighthouse|facebookexternalhit|whatsapp|preview/i.test(navigator.userAgent || "");
+  if (!/^(es|en|pt)$/.test(lang)) { var n = esBot ? "es" : (navigator.language || "es").toLowerCase(); lang = n.indexOf("pt") === 0 ? "pt" : n.indexOf("en") === 0 ? "en" : "es"; }
   var idx = function () { return lang === "en" ? 0 : 1; };
 
   function tr(s, el) {
