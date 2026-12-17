@@ -361,7 +361,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     { id: "faq_cancelaciones", titulo: "Cancelaciones y cambios", desc: "Reprogramación de la reserva", re: /(cancel|reprogram|reembols|devoluc|devuelven|no puedo viajar|imprevisto)/,
       r: "🔄 *Cancelaciones y cambios*\n• Avisanos con la mayor anticipación posible.\n• En casos de fuerza mayor se puede *reprogramar* la reserva, según disponibilidad.\n• La seña no se reembolsa, pero se ofrece la reprogramación.\nCualquier cambio de fechas o de cantidad de huéspedes se comunica y se autoriza antes." },
     { id: "faq_incluye", titulo: "Qué incluye", desc: "Ropa de cama, playa, carga eléctrica", re: /(que incluye|incluye|ropa de cama|sabanas|toalla|sombrilla|sillas de playa|servicio de playa|carga (de )?(auto|vehiculo)|estacion de carga|auto electrico)/,
-      r: "🛏️ *Qué incluye*\n• Ropa de cama.\n• Luz y agua, con uso razonable.\n• Servicio de playa en verano: hasta 4 sillas y una sombrilla por casa.\n🧴 Traé tus toallas personales.\n⚡ Estación de carga para vehículos eléctricos: 1,8 a 2,2 kW (carga lenta). En verano es gratuita; fuera de verano cuesta $300 UYU por carga completa. Se coordina con nosotros antes de la estadía." },
+      r: "🛏️ *Qué incluye*\n• Ropa de cama.\n• Luz y agua, con uso razonable.\n• 🏖️ Servicio de playa *gratis* en verano: hasta 4 sillas y una sombrilla por casa.\n🧴 Traé tus toallas personales.\n⚡ Estación de carga para autos eléctricos 🇺🇾🇦🇷: sirve para autos uruguayos y argentinos. 1,8 a 2,2 kW (carga lenta). En verano es gratuita; fuera de verano cuesta $300 UYU por carga completa. Se coordina con nosotros antes de la estadía." },
     { id: "faq_estacionamiento", titulo: "Estacionamiento", desc: "Dónde dejar el auto", re: /(estacionamiento|cochera|garage|parking|donde (dejo|estaciono))/,
       r: "🚗 *Estacionamiento*\nHay estacionamiento privado para los huéspedes y los vehículos informados. No se pueden bloquear accesos ni usar espacios de otras unidades. No nos hacemos responsables por objetos dejados dentro de los vehículos." },
     { id: "faq_ruidos", titulo: "Ruidos, visitas y fumar", desc: "Normas de convivencia", re: /(fiesta|evento|ruido|visita|fumar|cigarr|horario de descanso|silencio)/,
@@ -475,9 +475,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       case "m_mas":
         return buttons(to, "Solo aceptamos *una* mascota por unidad. ¿Cómo seguimos?", [["m_ok", "Vengo con una"], ["humano", "Hablar con alguien"]]);
       case "carga":
-        return buttons(to, "¿Durante tu estadía vas a necesitar utilizar nuestra estación de carga para vehículos eléctricos? ⚡", [["ev_si", "Sí, voy a usarla"], ["ev_no", "No, gracias"]]);
+        return buttons(to, "⚡ Tenemos *estación de carga* para autos eléctricos 🔌 Sirve para autos *uruguayos* 🇺🇾 y *argentinos* 🇦🇷. ¿La vas a usar?", [["ev_si", "Sí, voy a usarla"], ["ev_no", "No, gracias"]]);
       case "playa":
-        return buttons(to, "🏖️ En verano ofrecemos servicio de playa: hasta 4 sillas y una sombrilla por casa. ¿Lo querés incluir?", [["pl_si", "Sí"], ["pl_no", "No"]]);
+        return buttons(to, "🏖️ En verano el *servicio de playa es gratis* 🎁: hasta 4 sillas y una sombrilla por casa. ¿Lo querés incluir?", [["pl_si", "Sí"], ["pl_no", "No"]]);
       case "sillas":
         return list(to, "¿Cuántas sillas necesitás?", "Elegir sillas", [1, 2, 3, 4].map(n => ["s_" + n, n + (n === 1 ? " silla" : " sillas")]));
       case "precio": {
@@ -485,7 +485,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         const K = d.multi > 1 ? d.multi : 1;
         if (r.precioTotal) L.push("💰 Total: *USD " + (r.precioTotal.usd * K) + "* (aprox. $ " + (r.precioTotal.uyu * K) + ")" + (K > 1 ? " por las " + K + " casas (USD " + r.precioTotal.usd + " cada una)" : ""));
         else L.push("💰 El precio para esas fechas te lo confirmamos enseguida.");
-        if (d.playa === "si") L.push("🏖️ Servicio de playa incluido (" + d.sillas + " sillas y sombrilla).");
+        if (d.playa === "si") L.push("🏖️ Servicio de playa gratis (" + d.sillas + " sillas y sombrilla).");
         if (d.carga === "si") L.push(r.enTemporada ? "⚡ Carga eléctrica: gratuita en verano." : "⚡ Carga eléctrica: $300 UYU por carga completa, aparte.");
         L.push("\n¿Querés reservar ahora?");
         return buttons(to, L.join("\n"), [["reservar", "Reservar ahora"], ["duda", "Tengo una duda"], ["ahora_no", "Ahora no"]]);
@@ -688,15 +688,23 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const urlEnviar = (id, t) => SITE + "/wa-enviar?r=" + id + "&t=" + t + "&k=" + firmaEnv(id, t);
   // Si no hay link de video cargado, el video lo adjuntás vos a mano después del mensaje: el aviso te lo recuerda
   const videoManual = r => { const f = (r.casas || []).filter(id => !(envT("WA_VIDEO_CASA" + id) || (ACCESO[String(id)] || {}).video)); return f.length ? "\n🎥 Después adjuntá el video de la Casa " + f.join(" y de la Casa ") + "." : ""; };
+  // Avisa 3 días antes de la llegada. Si la reserva se cargó con menos de 3 días de anticipación, avisa igual (una sola vez).
   async function recordatoriosAcceso() {
     const hoy = hoyUY(), en3 = dia(hoy, 3), res = leerRes();
+    let cambio = false;
     for (const r of res) {
-      if (!r.telefono) continue;
-      if (r.entrada === en3 && mensajeAcceso(r, "A"))
-        await notificar("Instrucciones de acceso: en 3 días", "En 3 días llega " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para abrir WhatsApp con el mensaje listo y apretá Enviar." + videoManual(r), urlEnviar(r.id, "A"));
-      if (r.entrada === hoy && !CLAVES_ANTES && mensajeAcceso(r, "B"))
+      if (!r.telefono || !r.entrada) continue;
+      if (r.entrada >= hoy && r.entrada <= en3 && !r.avisoA && mensajeAcceso(r, "A")) {
+        const falta = r.entrada === hoy ? "HOY" : r.entrada === dia(hoy, 1) ? "mañana" : "en " + (r.entrada === en3 ? 3 : 2) + " días";
+        await notificar("Instrucciones de acceso: llega " + falta, "Llega " + falta + " " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para abrir WhatsApp con el mensaje listo y apretá Enviar." + videoManual(r), urlEnviar(r.id, "A"));
+        r.avisoA = true; cambio = true;
+      }
+      if (r.entrada === hoy && !CLAVES_ANTES && !r.avisoB && mensajeAcceso(r, "B")) {
         await notificar("Códigos de acceso: llegan hoy", "Hoy llega " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para enviarle los códigos de acceso.", urlEnviar(r.id, "B"));
+        r.avisoB = true; cambio = true;
+      }
     }
+    if (cambio) guardarRes(res);
   }
 
   async function revisarResumenDiario() {
