@@ -70,13 +70,34 @@ module.exports = function seo(app, { readConfig, PUBLIC_DIR, DATA_FILE }) {
     return base + pagina + (l === "es" ? "" : "?lang=" + l);
   }
 
+  // Dos ubicaciones, cada una con su ficha en Google Maps.
+  const UBICACIONES = {
+    principal: { calle: "Calle Este y Calle 10", mapa: "https://maps.app.goo.gl/Y8D9KdmTWemfYGeB8" },
+    casa3: { calle: "Calle 10 y Calle 1B", mapa: "https://maps.app.goo.gl/vn74adaZoTarEUCCA" },
+  };
+  function ubicacionDe(c) {
+    const n = String(c.name || "");
+    const esCasa3 = /casa\s*3\b/i.test(n) || (!/casa\s*\d/i.test(n) && Number(c.id) === 3);
+    return esCasa3 ? UBICACIONES.casa3 : UBICACIONES.principal;
+  }
+  function direccion(partes, calle) {
+    return {
+      "@type": "PostalAddress",
+      streetAddress: calle,
+      addressLocality: partes[0] || "Atlántida",
+      addressRegion: partes[1] || "Canelones",
+      postalCode: "15200",
+      addressCountry: "UY",
+    };
+  }
+
   function datosGoogle(cfg, base, desc) {
     const b = cfg.business || {};
     const casitas = cfg.casitas || [];
     const precios = (cfg.seasons || []).map(s => Number(s.usd)).filter(n => n > 0);
     const partes = String(b.location || "Atlántida, Canelones, Uruguay").split(",").map(s => s.trim());
     const ig = String(b.instagram || "").replace(/^@/, "").trim();
-    const sameAs = [];
+    const sameAs = [UBICACIONES.principal.mapa, UBICACIONES.casa3.mapa];
     if (ig) sameAs.push("https://www.instagram.com/" + ig + "/");
     const comod = [].concat(b.comodidades || [], b.exterior || []).map(limpio).filter(Boolean);
     const imagenes = [b.heroImage].concat(casitas.map(c => c.mainPhoto)).filter(Boolean).map(u => abs(base, u));
@@ -88,12 +109,8 @@ module.exports = function seo(app, { readConfig, PUBLIC_DIR, DATA_FILE }) {
       url: base + "/",
       description: desc,
       image: imagenes,
-      address: {
-        "@type": "PostalAddress",
-        addressLocality: partes[0] || "Atlántida",
-        addressRegion: partes[1] || "Canelones",
-        addressCountry: "UY",
-      },
+      address: direccion(partes, UBICACIONES.principal.calle),
+      hasMap: UBICACIONES.principal.mapa,
       numberOfRooms: casitas.length || undefined,
       petsAllowed: true,
       checkinTime: "14:00",
@@ -108,6 +125,8 @@ module.exports = function seo(app, { readConfig, PUBLIC_DIR, DATA_FILE }) {
           numberOfBathroomsTotal: num(c.bathrooms),
           occupancy: num(c.capacity) ? { "@type": "QuantitativeValue", maxValue: num(c.capacity) } : undefined,
           image: c.mainPhoto ? abs(base, c.mainPhoto) : undefined,
+          address: direccion(partes, ubicacionDe(c).calle),
+          hasMap: ubicacionDe(c).mapa,
         };
         if (c.airbnbUrl) p.sameAs = c.airbnbUrl;
         return p;
