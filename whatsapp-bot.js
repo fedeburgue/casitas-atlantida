@@ -428,6 +428,12 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         if (/prex/.test(low)) return "pay_prex";
         if (/(abitab|redpagos|red pagos|cobranza|efectivo)/.test(low)) return "pay_abitab";
         return "";
+      case "motivo":
+        if (/(caro|precio|plata|costoso|presupuesto|barato|mucho)/.test(low)) return "mo_precio";
+        if (/(fecha|otra semana|otro mes|otros dias|otras fechas)/.test(low)) return "mo_fechas";
+        if (/(comparo|comparando|viendo|mirando|otras opciones|otros lugares)/.test(low)) return "mo_compara";
+        if (/(todo bien|lo pienso|pensar|nada|ninguno|no gracias)/.test(low)) return "mo_ok";
+        return "";
       case "multi": return SI.test(low) ? "mc_si" : "";
       case "menores": { if (/(ninguno|ninguna|todos adultos|adultos|no hay|no)$/.test(low) || NO.test(low)) return "mn_0"; const n = numeroDe(low); return n >= 1 && n < d.personas ? "mn_" + n : ""; }
       case "casa": {
@@ -491,6 +497,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         L.push("\n¿Querés reservar ahora?");
         return buttons(to, L.join("\n"), [["reservar", "Reservar ahora"], ["duda", "Tengo una duda"], ["ahora_no", "Ahora no"]]);
       }
+      case "motivo":
+        return list(to, "¡Gracias por consultar! 🙌 Para mejorar, ¿nos contás qué pasó? (es opcional)", "Contanos", [
+          ["mo_precio", "💰 Me parece caro"], ["mo_fechas", "📅 Busco otras fechas"], ["mo_compara", "🤔 Sigo comparando"], ["mo_ok", "👍 Todo bien, lo pienso"]]);
       case "pago": {
         const se = r.sena, K = d.multi > 1 ? d.multi : 1;
         return list(to, "Para confirmar la reserva solicitamos seña del valor de una noche" + (K > 1 ? " por casa" : "") + (se ? ": *USD " + (se.usd * K) + "* (aprox. $ " + (se.uyu * K) + ")" : "") + ".\n\n¿Cómo preferís pagarla?", "Elegir forma de pago", [
@@ -632,6 +641,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (manana.length) L.push("🕑 *Mañana llegan*", ...manana.map(lin));
     const a = q("reservar"), b = q("humano"), c = q("documentacion");
     if (a || b || c) L.push("📊 Últimas 24 h: " + a + " quisieron reservar, " + c + " mandaron documentación, " + b + " pidieron hablar con vos.");
+    const mot = {}; ult.filter(l => l.tipo === "no_reserva").forEach(l => { mot[l.cliente] = String(l.motivo || "").replace(/^otro:.*/, "otro motivo"); });
+    const nm = Object.values(mot);
+    if (nm.length) { const cnt = {}; nm.forEach(m => { cnt[m] = (cnt[m] || 0) + 1; }); L.push("🙋 No reservaron (últimas 24 h): " + Object.keys(cnt).map(k => cnt[k] + " " + k).join(", ") + "."); }
     if (!L.length) return forzar ? "Sin movimientos hoy: no hay llegadas ni salidas, ni consultas nuevas." : "";
     return L.join("\n");
   }
@@ -900,9 +912,25 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           addLead({ tipo: "reservar", cliente: from, d });
           await preguntar(from, s);
         } else if (id === "duda") { await derivar(from, s); }
-        else if (id === "ahora_no") { await text(from, "¡Sin problema! Cuando quieras retomar, escribí *hola*. Gracias por consultar. 🌴"); s.step = "inicio"; s.d = {}; }
+        else if (id === "ahora_no") { s.step = "motivo"; await preguntar(from, s); }
         else await reintento(from, s);
         break;
+      }
+      case "motivo": {
+        if (id === "otras") { s.step = "fechas"; await preguntar(from, s); break; }
+        const MOT = { mo_precio: "caro", mo_fechas: "otras fechas", mo_compara: "sigue comparando", mo_ok: "lo piensa" };
+        const mot = MOT[id] || (txt && !input.media ? "otro: " + cut(txt, 200) : "");
+        if (!mot) { await reintento(from, s); break; }
+        addLead({ tipo: "no_reserva", motivo: mot, cliente: from, d });
+        if (id === "mo_precio") {
+          await text(from, "Gracias por contarnos 🙏 Si querés, escribí *hablar con alguien* y vemos si podemos ayudarte con el precio o con otras fechas.");
+        } else if (id === "mo_fechas") {
+          await buttons(from, "¡Gracias! 🙏 ¿Probamos con otras fechas?", [["otras", "Probar otras fechas"], ["reiniciar", "No, gracias"]]);
+          save(); break;
+        } else {
+          await text(from, "¡Gracias por contarnos! 🙌 Cuando quieras retomar, escribí *hola*. 🌴");
+        }
+        s.step = "inicio"; s.d = {}; break;
       }
       case "pago":
       case "comprobante": {
