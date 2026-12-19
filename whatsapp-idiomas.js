@@ -191,6 +191,9 @@ X("✅ Servicio de playa", "✅ Beach service", "✅ Serviço de praia");
 
 /* ---------- frases con datos variables ---------- */
 P(/^Hasta (\d+) personas · (\d+) dormitorios?(?: dorm\.)?$/, m => `Up to ${m[1]} people · ${m[2]} ${pl(m[2], "bedroom", "bedrooms")}`, m => `Até ${m[1]} pessoas · ${m[2]} ${pl(m[2], "quarto", "quartos")}`);
+P(/^💰 Total: \*USD (\d+)\* por las (\d) casas \(USD (\d+) cada una\)$/, m => `💰 Total: *USD ${m[1]}* for the ${m[2]} houses (USD ${m[3]} each)`, m => `💰 Total: *USD ${m[1]}* pelas ${m[2]} casas (USD ${m[3]} cada)`);
+P(/^💰 Total: \*USD (\d+)\*$/, m => `💰 Total: *USD ${m[1]}*`, m => `💰 Total: *USD ${m[1]}*`);
+P(/^Para confirmar la reserva solicitamos seña del valor de una noche( por casa)?: \*USD (\d+)\*\.$/, m => `To confirm the booking we ask for a deposit equal to one night${m[1] ? " per house" : ""}: *USD ${m[2]}*.`, m => `Para confirmar a reserva solicitamos um sinal no valor de uma noite${m[1] ? " por casa" : ""}: *USD ${m[2]}*.`);
 P(/^💰 Total: (.+?)(?: por las (\d) casas)?$/, m => `💰 Total: ${m[1].replace(/aprox\./, "approx.").replace(/^a confirmar$/, "to be confirmed")}${m[2] ? " for the " + m[2] + " houses" : ""}`, m => `💰 Total: ${m[1]}${m[2] ? " pelas " + m[2] + " casas" : ""}`);
 X("a confirmar", "to be confirmed", "a confirmar");
 P(/^💳 Seña para confirmar: (.+)$/, m => `💳 Deposit to confirm: ${m[1].replace("aprox.", "approx.")}`, m => `💳 Sinal para confirmar: ${m[1]}`);

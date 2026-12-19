@@ -489,7 +489,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       case "precio": {
         const L = ["✅ *Resumen*", d.casaNombre + " · " + fmt(d.entrada) + " al " + fmt(d.salida) + " (" + r.noches + " noches) · " + d.personas + " personas"];
         const K = d.multi > 1 ? d.multi : 1;
-        if (r.precioTotal) L.push("💰 Total: *USD " + (r.precioTotal.usd * K) + "* (aprox. $ " + (r.precioTotal.uyu * K) + ")" + (K > 1 ? " por las " + K + " casas (USD " + r.precioTotal.usd + " cada una)" : ""));
+        if (r.precioTotal) L.push("💰 Total: *USD " + (r.precioTotal.usd * K) + "*" + (K > 1 ? " por las " + K + " casas (USD " + r.precioTotal.usd + " cada una)" : ""));
         else L.push("💰 El precio para esas fechas te lo confirmamos enseguida.");
         if (d.playa === "si") L.push("🏖️ Servicio de playa gratis (" + d.sillas + " sillas y sombrilla).");
         if (d.carga === "si") L.push(r.enTemporada ? "⚡ Carga eléctrica: gratuita en verano." : "⚡ Carga eléctrica: $300 UYU por carga completa, aparte.");
@@ -502,7 +502,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           ["mo_precio", "💰 Me parece caro"], ["mo_fechas", "📅 Busco otras fechas"], ["mo_compara", "🤔 Sigo comparando"], ["mo_ok", "👍 Todo bien, lo pienso"]]);
       case "pago": {
         const se = r.sena, K = d.multi > 1 ? d.multi : 1;
-        return list(to, "Para confirmar la reserva solicitamos seña del valor de una noche" + (K > 1 ? " por casa" : "") + (se ? ": *USD " + (se.usd * K) + "* (aprox. $ " + (se.uyu * K) + ")" : "") + ".\n\n¿Cómo preferís pagarla?", "Elegir forma de pago", [
+        return list(to, "Para confirmar la reserva solicitamos seña del valor de una noche" + (K > 1 ? " por casa" : "") + (se ? ": *USD " + (se.usd * K) + "*" : "") + ".\n\n¿Cómo preferís pagarla?", "Elegir forma de pago", [
           ["pay_airbnb", "Tarjeta (Airbnb)", "Tarjeta de crédito vía Airbnb"],
           ["pay_brou", "Transferencia BROU", "Cuenta en pesos o dólares"],
           ["pay_prex", "Prex", "Uruguay, Argentina y exterior"],
