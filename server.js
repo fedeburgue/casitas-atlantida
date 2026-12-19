@@ -36,10 +36,7 @@ if (!fs.existsSync(DATA_FILE)) fs.copyFileSync(SEED_FILE, DATA_FILE);
 
 app.use(cors());
 app.use(express.json({ limit: "2mb", verify: (req, res, buf) => { req.rawBody = buf; } }));
-// Las fotos y videos subidos tienen nombre único: el navegador los puede guardar 30 días (el sitio carga más rápido).
-app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "30d", immutable: true }));
-// SEO: portada con título, descripción y datos para Google; robots.txt y sitemap.xml (ver seo.js).
-require("./seo")(app, { readConfig, PUBLIC_DIR, DATA_FILE });
+app.use("/uploads", express.static(UPLOAD_DIR));
 app.use(express.static(PUBLIC_DIR));
 // La página de reservas es una vista del mismo sitio: /reservar entrega el mismo archivo.
 app.get("/reservar", (req, res) => res.sendFile(path.join(PUBLIC_DIR, "index.html")));
@@ -263,9 +260,13 @@ function dayKeyAdd(k, n) {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
+// Si una fecha cae en varias temporadas, gana la más corta (la más específica): así un día especial pisa a la temporada general.
 function seasonFor(cfg, k) {
   const md = k.slice(5);
-  return (cfg.seasons || []).find(x => x.from <= x.to ? (md >= x.from && md <= x.to) : (md >= x.from || md <= x.to));
+  const ord = v => Date.UTC(2024, +v.slice(0, 2) - 1, +v.slice(3, 5)) / 86400000;
+  const largo = x => x.from <= x.to ? ord(x.to) - ord(x.from) : 366 - (ord(x.from) - ord(x.to));
+  const ok = (cfg.seasons || []).filter(x => x.from <= x.to ? (md >= x.from && md <= x.to) : (md >= x.from || md <= x.to));
+  return ok.sort((a, b) => largo(a) - largo(b))[0];
 }
 app.get("/api/disponibilidad", (req, res) => {
   res.set("Cache-Control", "no-store");
