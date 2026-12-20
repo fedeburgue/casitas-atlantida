@@ -720,6 +720,77 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (cambio) guardarRes(res);
   }
 
+  /* ---------- salida: instrucciones de check-out la noche anterior + oferta de noches extra ---------- */
+  // Cuántas noches seguidas (hasta 3) están libres justo después de la salida, en todas las casas de la reserva
+  async function extraSalida(r) {
+    const casas = r.casas || []; let n = 0, usd = 0;
+    for (let i = 1; i <= 3 && casas.length; i++) {
+      let j; try { j = await disp(r.salida, dia(r.salida, i), 0); } catch (e) { break; }
+      if (!casas.every(id => { const c = (j.casas || []).find(x => Number(x.id) === Number(id)); return !!(c && c.libre); })) break;
+      n = i; usd = j.precioTotal ? j.precioTotal.usd * casas.length : 0;
+    }
+    return { n, usd };
+  }
+  const SAL_T = {
+    es: { dias: DIAS_SEM, meses: MESES_L, fecha: (d, n, m) => d + " " + n + " de " + m, huesped: "Huésped", casa: "Casa", y: " y ", noche: "buenas noches! 🌙",
+      saludo: "Esperamos que estén disfrutando de su última noche y que hayan tenido una hermosa estadía!", rec: "*Les recordamos que mañana hasta 10 AM es el check-out.*",
+      pedir: "Al momento de retirarse, les pedimos por favor:", luces: "✅ Apagar todas las luces.", calefon: "✅ Desenchufar el calefón.", ventanas: "✅ Cerrar todas las ventanas y bajar las cortinas.",
+      basura: "✅ Sacar la basura.", ropa: "✅ En lo posible, dejar juntas en un solo lugar la ropa de cama y la toalla de mano.", antes: "✅ Antes de salir: cerrar la puerta principal, activar la alarma y dejar ",
+      llaves: "las llaves", llavesP: "dentro del bloque en el parrillero del patio trasero", llavesC: "en la cajita de seguridad", porton: "*Control portón corredizo dejarlo dentro de la casa, arriba de la mesa.",
+      quedar1: "una noche más", quedarN: n => n + " noches más", ofrece: "🌴 ¿Les gustaría *quedarse ", disp1: "*? Tenemos disponible la noche del ", dispN: "*? Tenemos disponible hasta el ",
+      cierreOf: ". Si les interesa, avísenme por acá y les paso el valor. 😊", gracias: "Muchas gracias por su colaboración.", fin: "¡Será un gusto recibirlos nuevamente! 🌴✨" },
+    en: { dias: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], meses: ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+      fecha: (d, n, m) => d + ", " + m + " " + n, huesped: "Guest", casa: "House", y: " and ", noche: "good evening! 🌙",
+      saludo: "We hope you're enjoying your last night and that you had a wonderful stay!", rec: "*Just a reminder: check-out is tomorrow by 10 AM.*",
+      pedir: "When you leave, we kindly ask you to:", luces: "✅ Turn off all the lights.", calefon: "✅ Unplug the water heater.", ventanas: "✅ Close all the windows and lower the blinds.",
+      basura: "✅ Take out the trash.", ropa: "✅ If possible, leave the bed linen and the hand towel together in one place.", antes: "✅ Before leaving: close the main door, activate the alarm and leave ",
+      llaves: "the keys", llavesP: "inside the block at the barbecue in the back patio", llavesC: "in the lockbox", porton: "*Please leave the sliding gate remote control inside the house, on the table.",
+      quedar1: "one more night", quedarN: n => n + " more nights", ofrece: "🌴 Would you like to *stay ", disp1: "*? We have availability for the night of ", dispN: "*? We have availability until ",
+      cierreOf: ". If you're interested, let us know here and we'll send you the price. 😊", gracias: "Thank you very much for your cooperation.", fin: "We'll be happy to welcome you again! 🌴✨" },
+    pt: { dias: ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"], meses: ["", "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
+      fecha: (d, n, m) => d + ", " + n + " de " + m, huesped: "Hóspede", casa: "Casa", y: " e ", noche: "boa noite! 🌙",
+      saludo: "Esperamos que estejam aproveitando a última noite e que tenham tido uma linda estadia!", rec: "*Lembramos que amanhã o check-out é até as 10h.*",
+      pedir: "Na hora de sair, pedimos por favor:", luces: "✅ Apagar todas as luzes.", calefon: "✅ Tirar da tomada o aquecedor de água.", ventanas: "✅ Fechar todas as janelas e baixar as cortinas.",
+      basura: "✅ Levar o lixo para fora.", ropa: "✅ Se possível, deixar a roupa de cama e a toalha de mão juntas em um só lugar.", antes: "✅ Antes de sair: fechar a porta principal, ativar o alarme e deixar ",
+      llaves: "as chaves", llavesP: "dentro do bloco na churrasqueira do pátio dos fundos", llavesC: "na caixinha de segurança", porton: "*Controle do portão de correr: deixar dentro da casa, em cima da mesa.",
+      quedar1: "mais uma noite", quedarN: n => "mais " + n + " noites", ofrece: "🌴 Gostariam de *ficar ", disp1: "*? Temos disponível a noite de ", dispN: "*? Temos disponível até ",
+      cierreOf: ". Se tiverem interesse, nos avisem por aqui e passamos o valor. 😊", gracias: "Muito obrigado pela colaboração.", fin: "Será um prazer recebê-los novamente! 🌴✨" },
+  };
+  function mensajeSalida(r, ext) {
+    const idi = /^(es|en|pt)$/.test(r.idioma) ? r.idioma : (idiomaDeTel(r.telefono) || "es"), T = SAL_T[idi] || SAL_T.es;
+    const f = k => { const [y, m, d] = k.split("-").map(Number); return T.fecha(T.dias[new Date(Date.UTC(y, m - 1, d)).getUTCDay()], d, T.meses[m]); };
+    const nombre = primerNombre(r.cliente), casas = r.casas || [], gr = [];
+    const parr = casas.filter(id => id === 1 || id === 2), caj = casas.filter(id => id === 3 || id === 4);
+    if (parr.length) gr.push([parr, T.llavesP]);
+    if (caj.length) gr.push([caj, T.llavesC]);
+    const llaves = gr.length > 1 ? T.llaves + " (" + gr.map(g => T.casa + " " + g[0].join(T.y) + ": " + g[1]).join("; ") + ")" : gr.length ? T.llaves + " " + gr[0][1] : T.llaves;
+    const oferta = ext && ext.n ? T.ofrece + (ext.n === 1 ? T.quedar1 : T.quedarN(ext.n)) + (ext.n === 1 ? T.disp1 + f(r.salida) : T.dispN + f(dia(r.salida, ext.n))) + T.cierreOf : "";
+    return [
+      "*" + (nombre || T.huesped) + "*, " + T.noche,
+      T.saludo,
+      T.rec,
+      [T.pedir, "", T.luces, T.calefon, T.ventanas, T.basura, T.ropa, T.antes + llaves + "."].join("\n") + (casas.includes(3) ? "\n" + T.porton : ""),
+      oferta,
+      T.gracias,
+      T.fin,
+    ].filter(Boolean).join("\n\n");
+  }
+  // Avisa la tarde anterior a la salida (desde las 17 h). Te manda un enlace que abre WhatsApp con el mensaje listo.
+  async function recordatoriosSalida() {
+    const hoy = hoyUY(), man = dia(hoy, 1), res = leerRes();
+    let cambio = false;
+    for (const r of res) {
+      if (!r.telefono || r.salida !== man || r.avisoS || !(r.casas || []).length) continue;
+      const ext = await extraSalida(r);
+      await notificar("Se va mañana: instrucciones de check-out", "Mañana se va " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para abrir WhatsApp con las instrucciones de salida y apretá Enviar." + (ext.n ? (() => { const u = totalUSDde(r), nn = nochesEntre(r.entrada, r.salida); return u && nn > 0 ? "\n💵 Pagaron unos USD " + Math.round(u / nn) + " por noche (para que fijes el precio de la extra)." : ""; })() + "\n🛏️ Hay lugar para " + ext.n + (ext.n === 1 ? " noche más: el mensaje ya se la ofrece." : " noches más: el mensaje ya se las ofrece.") : "\nℹ️ No hay noches libres justo después de su salida."), urlEnviar(r.id, "S"));
+      r.avisoS = true; cambio = true;
+    }
+    if (cambio) guardarRes(res);
+  }
+  async function revisarSalidas() {
+    try { if (horaUY() >= 17) await recordatoriosSalida(); } catch (e) { console.error("[wa] recordatorio de salida", e.message); }
+  }
+
   async function revisarResumenDiario() {
     try {
       const hoy = hoyUY();
@@ -1065,13 +1136,13 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   });
 
   // Abre WhatsApp con el mensaje de acceso ya escrito (enlace firmado, solo para vos)
-  app.get("/wa-enviar", (req, res) => {
-    const id = String(req.query.r || ""), t = req.query.t === "B" ? "B" : "A", k = String(req.query.k || "");
+  app.get("/wa-enviar", async (req, res) => {
+    const id = String(req.query.r || ""), t = ["A", "B", "S"].includes(req.query.t) ? req.query.t : "A", k = String(req.query.k || "");
     const ok = k.length === 24 && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(firmaEnv(id, t)));
     if (!ok) return res.status(403).type("text/plain").send("Enlace no válido.");
     const r = leerRes().find(x => x.id === id);
     if (!r || !r.telefono) return res.status(404).type("text/plain").send("No encontré esa reserva.");
-    const msg = mensajeAcceso(r, t);
+    const msg = t === "S" ? mensajeSalida(r, await extraSalida(r)) : mensajeAcceso(r, t);
     if (!msg) return res.status(404).type("text/plain").send("Faltan cargar los datos de acceso de esa casa (variable WA_ACCESO en Render).");
     res.redirect(302, "https://wa.me/" + r.telefono + "?text=" + encodeURIComponent(msg));
   });
@@ -1498,11 +1569,12 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   // /wa-resumen?clave=TU_WA_VERIFY_TOKEN  (agregá &forzar=1 para recibirlo aunque ya se haya enviado hoy)
   app.get("/wa-resumen", async (req, res) => {
     if (!VERIFY || req.query.clave !== VERIFY) return res.status(403).type("text/plain").send("Clave incorrecta.");
-    if (req.query.forzar) { const ok = await enviarResumen(true); await recordatoriosAcceso(); return res.type("text/plain").send(ok ? "Resumen enviado." : "Nada para enviar."); }
+    if (req.query.forzar) { const ok = await enviarResumen(true); await recordatoriosAcceso(); await recordatoriosSalida(); return res.type("text/plain").send(ok ? "Resumen enviado." : "Nada para enviar."); }
     await revisarResumenDiario();
     res.type("text/plain").send("Revisado.");
   });
   setInterval(revisarResumenDiario, 10 * 60 * 1000);
+  setInterval(revisarSalidas, 10 * 60 * 1000);
   app.get("/wa-confirmar", async (req, res) => {
     res.set("X-Robots-Tag", "noindex");
     const pag = (t, m) => res.type("html").send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:18px/1.5 -apple-system,sans-serif;max-width:520px;margin:48px auto;padding:0 20px"><h2>' + t + "</h2><p>" + m + "</p></body>");
