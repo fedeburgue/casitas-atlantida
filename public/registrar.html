@@ -24,7 +24,7 @@
   .msg.ok{border-color:var(--ok)}.msg.bad{border-color:var(--bad)}
   .item{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:14px}
   h2{font-size:16px;margin:28px 0 0}
-  .acc{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.acc a.canc{background:#fff;color:#a63b2a;border:1px solid #a63b2a}.acc a{background:var(--acc);color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:600}
+  .acc{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.acc a.canc{background:#fff;color:#a63b2a;border:1px solid #a63b2a}.acc a.conf{background:#2e7d4f}.acc a.pasar{background:#fff;color:#a8650e;border:1px solid #a8650e}.acc a{background:var(--acc);color:#fff;text-decoration:none;padding:8px 12px;border-radius:8px;font-size:14px;font-weight:600}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .row>div{min-width:0}
   input[type=date]{min-width:0;-webkit-appearance:none;appearance:none;min-height:46px}
@@ -75,6 +75,9 @@
     </div>
     <label for="plat">¿De dónde viene la reserva?</label>
     <select id="plat"><option value="WHATS">WhatsApp / directa</option><option value="AIRBNB">Airbnb</option><option value="BOOKING">Booking</option><option value="OTRO">Otra</option></select>
+    <label for="senaRec">¿Ya recibiste la seña?</label>
+    <select id="senaRec"><option value="auto">Según de dónde viene (Airbnb: sí; directa, Booking u otra: pendiente)</option><option value="si">Sí: bloquear las fechas ahora</option><option value="no">No: dejarla pendiente de seña (no bloquea las fechas)</option></select>
+    <div class="hint" id="senaHint"></div>
     <div class="row">
       <div><label for="com">Comisión de la plataforma %</label><input id="com" type="text" inputmode="decimal" value="0"></div>
       <div><label for="imp">Impuesto DGI %</label><input id="imp" type="text" inputmode="decimal" value="0"></div>
@@ -156,9 +159,26 @@ async function cargarLista() {
   const r = await api("/api/admin/reservas");
   if (r.status === 401) { pw = ""; try { localStorage.removeItem("casitas_pw"); } catch (e) {} return mostrar(); }
   const a = r.j;
-  $("lista").innerHTML = a.length ? a.map(x => '<div class="item"><b>' + x.entrada + ' → ' + x.salida + '</b> · Casa ' + x.casas.join(" + ") + '<br>' + (x.cliente || "") + (x.total ? ' · ' + x.total : '') + (x.plataforma && x.plataforma !== 'WHATS' ? ' · ' + x.plataforma : '') + ((x.enlaceD || x.enlaceA || x.enlaceB) ? '<div class="acc">' + (x.enlaceD ? '<a href="' + x.enlaceD + '" target="_blank" rel="noopener">✉️ Reenviar detalles</a>' : '') + (x.enlaceA ? '<a href="' + x.enlaceA + '">📨 Enviar instrucciones</a>' : '') + (x.enlaceB ? '<a href="' + x.enlaceB + '">🔑 Enviar códigos</a>' : '') + '</div>' : '') + '<div class="acc"><a href="#" class="canc" data-id="' + x.id + '">✖ Cancelar reserva</a></div></div>').join("") : '<div class="item">Todavía no hay reservas registradas.</div>';
+  $("lista").innerHTML = a.length ? a.map(x => '<div class="item"><b>' + x.entrada + ' → ' + x.salida + '</b> · Casa ' + x.casas.join(" + ") + '<br>' + (x.cliente || "") + (x.total ? ' · ' + x.total : '') + (x.plataforma && x.plataforma !== 'WHATS' ? ' · ' + x.plataforma : '') + (x.pendiente ? '<div class="hint" style="color:#a8650e">⏳ Pendiente de seña: las fechas todavía NO están bloqueadas.</div><div class="acc"><a href="#" class="conf" data-id="' + x.id + '">✅ Recibí la seña: bloquear fechas</a></div>' : '') + ((x.enlaceD || x.enlaceA || x.enlaceB) ? '<div class="acc">' + (x.enlaceD ? '<a href="' + x.enlaceD + '" target="_blank" rel="noopener">✉️ Reenviar detalles</a>' : '') + (x.enlaceA ? '<a href="' + x.enlaceA + '">📨 Enviar instrucciones</a>' : '') + (x.enlaceB ? '<a href="' + x.enlaceB + '">🔑 Enviar códigos</a>' : '') + '</div>' : '') + '<div class="acc">' + (!x.pendiente && x.plataforma !== 'AIRBNB' ? '<a href="#" class="pasar" data-id="' + x.id + '">⏳ Pasar a pendiente de seña</a>' : '') + '<a href="#" class="canc" data-id="' + x.id + '">✖ Cancelar reserva</a></div></div>').join("") : '<div class="item">Todavía no hay reservas registradas.</div>';
 }
 document.addEventListener("click", async e => {
+  const pz = e.target.closest && e.target.closest("a.pasar");
+  if (pz) {
+    e.preventDefault();
+    if (!confirm("¿Esta reserva todavía no tiene la seña? Se van a liberar sus fechas en el calendario (otras personas podrán reservarlas) y queda como pendiente de seña.")) return;
+    const r = await api("/api/admin/reservas/pasar-a-pendiente", { method: "POST", body: JSON.stringify({ id: pz.dataset.id }) });
+    const m = $("res"); m.hidden = false; m.className = "msg " + (r.j.ok ? "ok" : "bad"); m.textContent = r.j.mensaje || "Error";
+    cargarLista(); return;
+  }
+  const c = e.target.closest && e.target.closest("a.conf");
+  if (c) {
+    e.preventDefault();
+    if (!confirm("¿Recibiste la seña? Se van a bloquear las fechas de esta reserva en el calendario.")) return;
+    let r = await api("/api/admin/reservas/confirmar-sena", { method: "POST", body: JSON.stringify({ id: c.dataset.id }) });
+    if (r.j && r.j.choque && confirm(r.j.mensaje + "\n\n¿Bloquear igual?")) r = await api("/api/admin/reservas/confirmar-sena", { method: "POST", body: JSON.stringify({ id: c.dataset.id, forzar: true }) });
+    const m = $("res"); m.hidden = false; m.className = "msg " + (r.j.ok ? "ok" : "bad"); m.textContent = r.j.mensaje || "Error";
+    cargarLista(); return;
+  }
   const b = e.target.closest && e.target.closest("a.canc"); if (!b) return;
   e.preventDefault();
   if (!confirm("¿Cancelar esta reserva? Se borra de la lista y se liberan sus fechas en el calendario.")) return;
@@ -200,7 +220,8 @@ document.querySelectorAll(".chip").forEach(c => c.onclick = () => { const n = +c
 const PAISES = [["🇺🇾 Uruguay","598"],["🇦🇷 Argentina","54"],["🇧🇷 Brasil","55"],["🇨🇱 Chile","56"],["🇵🇾 Paraguay","595"],["🇺🇸 Estados Unidos / Canadá","1"],["🇪🇸 España","34"],["🇩🇪 Alemania","49"],["🇫🇷 Francia","33"],["🇮🇹 Italia","39"],["🇬🇧 Reino Unido","44"],["🇨🇴 Colombia","57"],["🇵🇪 Perú","51"],["🇲🇽 México","52"],["🇪🇨 Ecuador","593"],["🇧🇴 Bolivia","591"],["🇻🇪 Venezuela","58"],["🇵🇹 Portugal","351"],["🇨🇭 Suiza","41"],["🇳🇱 Países Bajos","31"],["🇧🇪 Bélgica","32"],["🇦🇹 Austria","43"],["🇸🇪 Suecia","46"],["🇮🇱 Israel","972"],["🇦🇺 Australia","61"],["🇯🇵 Japón","81"],["🇨🇳 China","86"],["🇮🇳 India","91"],["🇷🇺 Rusia","7"],["🇿🇦 Sudáfrica","27"]];
 $("cc").innerHTML = PAISES.map(([n, c]) => '<option value="' + c + '">' + n + " (+" + c + ")</option>").join("");
 const telCompleto = () => { let n = $("tel").value.replace(/\D/g, ""); if (!n) return ""; const cc = $("cc").value; if (cc === "598" || cc === "54" || cc === "55") n = n.replace(/^0+/, ""); else n = n.replace(/^0+/, ""); return n.startsWith(cc) && n.length > 9 ? n : cc + n; };
-const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, apellido: $("apellido").value, mascota: $("masc").value, extra: $("extra").value, carga: $("carga").value, sillas: $("sill").value, telefono: telCompleto(), plataforma: $("plat").value, sena: $("sena").value, senaAuto: senaAuto, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, pais: $("nac").value, estado: $("est").value, ciudad: $("ciu").value, registrar: !!reg });
+const esPend = () => { const v = $("senaRec").value; return v === "no" || (v === "auto" && $("plat").value !== "AIRBNB"); };
+const datos = reg => ({ casas: [...casas], entrada: $("ent").value, salida: $("sal").value, personas: $("pers").value, total: $("tot").value, moneda: $("mon").value, nombre: $("nombre").value, apellido: $("apellido").value, mascota: $("masc").value, extra: $("extra").value, carga: $("carga").value, sillas: $("sill").value, telefono: telCompleto(), plataforma: $("plat").value, sena: $("sena").value, senaAuto: senaAuto, comision: $("com").value, impuesto: $("imp").value, idioma: $("idi").value === "auto" ? "" : $("idi").value, pendiente: esPend(), pais: $("nac").value, estado: $("est").value, ciudad: $("ciu").value, registrar: !!reg });
 let tmr = null, seq = 0;
 function previa() { clearTimeout(tmr); tmr = setTimeout(async () => {
   const n = ++seq;
@@ -259,6 +280,8 @@ $("regp").onclick = async () => {
 mostrar();
 </script>
 <script>
+function senaHint() { $("senaHint").textContent = esPend() ? "⏳ Quedará PENDIENTE: no bloquea las fechas hasta que toques «Recibí la seña» en la lista de abajo." : "✅ Bloquea las fechas apenas registres."; }
+$("plat").addEventListener("change", senaHint); $("senaRec").addEventListener("change", senaHint); senaHint();
 $("sver").onclick = async () => {
   const r = await api("/api/admin/salida-prueba?casas=" + $("sc").value + "&idioma=" + $("si").value + "&n=" + $("sn").value + "&p=" + encodeURIComponent($("sp").value));
   $("sres").value = (r.j && r.j.mensaje) || "No se pudo armar el mensaje.";

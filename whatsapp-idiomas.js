@@ -196,6 +196,9 @@ P(/^💰 Total: \*USD (\d+)\*$/, m => `💰 Total: *USD ${m[1]}*`, m => `💰 To
 P(/^Para confirmar la reserva solicitamos seña del valor de una noche( por casa)?: \*USD (\d+)\*\.$/, m => `To confirm the booking we ask for a deposit equal to one night${m[1] ? " per house" : ""}: *USD ${m[2]}*.`, m => `Para confirmar a reserva solicitamos um sinal no valor de uma noite${m[1] ? " por casa" : ""}: *USD ${m[2]}*.`);
 P(/^💰 Total: (.+?)(?: por las (\d) casas)?$/, m => `💰 Total: ${m[1].replace(/aprox\./, "approx.").replace(/^a confirmar$/, "to be confirmed")}${m[2] ? " for the " + m[2] + " houses" : ""}`, m => `💰 Total: ${m[1]}${m[2] ? " pelas " + m[2] + " casas" : ""}`);
 X("a confirmar", "to be confirmed", "a confirmar");
+X("⏳ *IMPORTANTE:* la reserva queda *confirmada recién cuando recibimos la seña*. Hasta entonces, las fechas siguen disponibles para otras personas, que pueden reservar antes.",
+  "⏳ *IMPORTANT:* the reservation is *confirmed only once we receive the deposit*. Until then, the dates remain available for other people, who may book before you.",
+  "⏳ *IMPORTANTE:* a reserva só é *confirmada quando recebemos o sinal*. Até lá, as datas continuam disponíveis para outras pessoas, que podem reservar antes.");
 P(/^💳 Seña para confirmar: (.+)$/, m => `💳 Deposit to confirm: ${m[1].replace("aprox.", "approx.")}`, m => `💳 Sinal para confirmar: ${m[1]}`);
 P(/^💵 Saldo restante: (.+)$/, m => `💵 Remaining balance: ${m[1]}`, m => `💵 Saldo restante: ${m[1]}`);
 P(/^Monto de la seña: \*(.+)\*$/, m => `Deposit amount: *${m[1].replace("aprox.", "approx.")}*`, m => `Valor do sinal: *${m[1]}*`);

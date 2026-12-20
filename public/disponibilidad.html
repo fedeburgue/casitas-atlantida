@@ -43,6 +43,7 @@
   td.c.free{background:var(--free);}
   td.c.busy{background:var(--busy);}
   td.c.air{background:var(--air);}
+  td.c.pend{background:repeating-linear-gradient(45deg,#f0b429,#f0b429 4px,#fde7a8 4px,#fde7a8 8px);}
   td.c.today{box-shadow:inset 0 0 0 2px var(--today);}
   td.c.wk{border-left:1px solid rgba(0,0,0,.08);}
   h2{font-size:16px; font-weight:600; margin:26px 0 8px;}
@@ -78,6 +79,7 @@
     <span><i style="background:var(--free)"></i>Libre</span>
     <span><i style="background:var(--busy)"></i>Ocupada (cargada por vos)</span>
     <span><i style="background:var(--air)"></i>Ocupada (Airbnb)</span>
+    <span><i style="background:repeating-linear-gradient(45deg,#f0b429,#f0b429 3px,#fde7a8 3px,#fde7a8 6px)"></i>Pendiente de seña (todavía libre)</span>
   </div>
   <div class="gridbox"><table id="grid"></table></div>
 
@@ -113,6 +115,22 @@ function sets(id){
   };
 }
 function isBusy(s, k){ return s.manual.has(k) || s.air.has(k); }
+// Reservas pendientes de seña: solo se ven si entraste antes a /registrar en este navegador (son datos privados)
+let PEND = {}, PEND_OK = false;
+async function loadPend(){
+  PEND = {}; PEND_OK = false;
+  let pw = ""; try{ pw = localStorage.getItem("casitas_pw") || ""; }catch(e){}
+  if(!pw) return;
+  try{
+    const r = await fetch("/api/admin/reservas", { cache: "no-store", headers: { "x-admin-password": pw } });
+    if(!r.ok) return;
+    PEND_OK = true;
+    (await r.json()).filter(x => x.pendiente).forEach(x => (x.casas || []).forEach(id => {
+      const set = PEND[id] || (PEND[id] = new Set());
+      for(let k = x.entrada; k < x.salida; k = addDays(k, 1)) set.add(k);
+    }));
+  }catch(e){}
+}
 
 async function load(){
   const err = document.getElementById("error");
@@ -120,7 +138,8 @@ async function load(){
     const r = await fetch("/api/config", { cache: "no-store" });
     if(!r.ok) throw new Error("HTTP " + r.status);
     CONFIG = await r.json();
-    err.innerHTML = "";
+    await loadPend();
+    err.innerHTML = PEND_OK ? "" : '<div class="sub">Para ver las reservas pendientes de seña, entrá una vez a <a href="/registrar">/registrar</a> en este navegador.</div>';
     document.getElementById("stamp").textContent = "Actualizado a las " + new Intl.DateTimeFormat("es-UY", { hour:"2-digit", minute:"2-digit", timeZone:"America/Montevideo" }).format(new Date());
     render();
   }catch(e){
@@ -167,7 +186,7 @@ function renderGrid(){
     const s = sets(c.id);
     let tds = `<td class="name">${esc(shortName(c))}</td>`;
     keys.forEach(k=>{
-      const cls = s.manual.has(k) ? "busy" : s.air.has(k) ? "air" : "free";
+      const cls = s.manual.has(k) ? "busy" : s.air.has(k) ? "air" : (PEND[c.id] && PEND[c.id].has(k)) ? "pend" : "free";
       const wk = parse(k).getUTCDay() === 1 ? " wk" : "";
       tds += `<td class="c ${cls}${k === t ? " today" : ""}${wk}" title="${fmt(k)}"></td>`;
     });

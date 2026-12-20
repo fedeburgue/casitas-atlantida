@@ -595,7 +595,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (/detalles de la reserva/.test(low)) return registrarReserva(txt, enviar);
     return enviar("👋 Hola. Para *registrar una reserva*, pegá acá los detalles que le mandaste al cliente y agregá una línea:\n*Cliente: Nombre 099123456*\n\nOtros comandos:\n• *reservas* → próximas reservas\n• *bot 099123456* → el asistente vuelve a atender a ese cliente");
   }
-  async function registrarReserva(txt, enviar) {
+  async function registrarReserva(txt, enviar, opts) {
     const casaTxt = linea(txt, "casas?"), entTxt = linea(txt, "entrada"), salTxt = linea(txt, "salida"), total = linea(txt, "total").replace(/\s*\(.*$/, "");
     const cli = linea(txt, "cliente");
     const casas = [...new Set((casaTxt.match(/\d/g) || []).map(Number))].filter(n => n >= 1 && n <= 4);
@@ -621,14 +621,15 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (ocup.length && !dup) aviso = "\n⚠️ Ojo: Casa " + ocup.join(" y ") + " ya figuraba ocupada en esas fechas (puede ser que ya la hubieras bloqueado). Revisá que no se superponga con otra reserva.";
     } catch (e) {}
     const reg = { id: dup ? dup.id : Date.now().toString(36), casas, entrada, salida, total, cliente: nombre || tel, telefono: tel, origen: "cargada por el dueño", creada: dup ? dup.creada : new Date().toISOString() };
+    const pendiente = !!(opts && opts.sinBloquear); if (pendiente) reg.pendiente = true;
     if (dup) arr[arr.indexOf(dup)] = reg; else arr.push(reg);
     guardarRes(arr);
-    try { casas.forEach(id => bloquearFechas(id, entrada, salida)); } catch (e) { aviso += "\n⚠️ No pude bloquear las fechas automáticamente."; }
+    if (!pendiente) { try { casas.forEach(id => bloquearFechas(id, entrada, salida)); } catch (e) { aviso += "\n⚠️ No pude bloquear las fechas automáticamente."; } }
     const noches = Math.round((new Date(salida) - new Date(entrada)) / 86400000);
-    return enviar((dup ? "♻️ Ya la tenía: la actualicé." : "✅ *Reserva registrada*") + "\n🏠 Casa " + casas.join(" y ") + "\n📅 " + fmtLargo(entrada) + " → " + fmtLargo(salida) + " (" + noches + " noches)" + (total ? "\n💰 " + total : "") + "\n👤 " + reg.cliente + " (+" + tel + ")\n\nFechas bloqueadas. Te aviso la mañana de la llegada y de la salida. 🔔" + aviso);
+    return enviar((dup ? "♻️ Ya la tenía: la actualicé." : "✅ *Reserva registrada*") + "\n🏠 Casa " + casas.join(" y ") + "\n📅 " + fmtLargo(entrada) + " → " + fmtLargo(salida) + " (" + noches + " noches)" + (total ? "\n💰 " + total : "") + "\n👤 " + reg.cliente + " (+" + tel + ")" + (pendiente ? "\n\n⏳ *Pendiente de seña*: todavía NO bloqueé las fechas. Cuando recibas la seña, tocá «Recibí la seña» en /registrar." : "\n\nFechas bloqueadas. Te aviso la mañana de la llegada y de la salida. 🔔") + aviso);
   }
   function resumenDelDia(forzar) {
-    const hoy = hoyUY(), man = dia(hoy, 1), res = leerRes();
+    const hoy = hoyUY(), man = dia(hoy, 1), res = leerRes().filter(r => !r.pendiente), pend = leerRes().filter(r => r.pendiente && r.salida >= hoy);
     const wa = r => "https://wa.me/" + r.telefono;
     const lin = r => "• " + r.cliente + " (Casa " + r.casas.join("+") + ")" + (r.total ? " · " + r.total : "") + "\n  " + wa(r);
     const llegan = res.filter(r => r.entrada === hoy), van = res.filter(r => r.salida === hoy), manana = res.filter(r => r.entrada === man);
@@ -638,6 +639,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const L = [];
     if (llegan.length) L.push("🟢 *Hoy llegan*", ...llegan.map(lin));
     if (van.length) L.push("🔴 *Hoy se van*", ...van.map(lin));
+    if (pend.length) L.push("⏳ *Pendientes de seña (fechas sin bloquear)*", ...pend.map(r => lin(r) + "\n  " + fmt(r.entrada) + " al " + fmt(r.salida)));
     if (manana.length) L.push("🕑 *Mañana llegan*", ...manana.map(lin));
     const a = q("reservar"), b = q("humano"), c = q("documentacion");
     if (a || b || c) L.push("📊 Últimas 24 h: " + a + " quisieron reservar, " + c + " mandaron documentación, " + b + " pidieron hablar con vos.");
@@ -706,7 +708,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const hoy = hoyUY(), en3 = dia(hoy, 3), res = leerRes();
     let cambio = false;
     for (const r of res) {
-      if (!r.telefono || !r.entrada) continue;
+      if (!r.telefono || !r.entrada || r.pendiente) continue;
       if (r.entrada >= hoy && r.entrada <= en3 && !r.avisoA && mensajeAcceso(r, "A")) {
         const falta = r.entrada === hoy ? "HOY" : r.entrada === dia(hoy, 1) ? "mañana" : "en " + (r.entrada === en3 ? 3 : 2) + " días";
         await notificar("Instrucciones de acceso: llega " + falta, "Llega " + falta + " " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para abrir WhatsApp con el mensaje listo y apretá Enviar." + videoManual(r), urlEnviar(r.id, "A"));
@@ -785,7 +787,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const hoy = hoyUY(), man = dia(hoy, 1), res = leerRes();
     let cambio = false;
     for (const r of res) {
-      if (!r.telefono || r.salida !== man || r.avisoS || !(r.casas || []).length) continue;
+      if (!r.telefono || r.salida !== man || r.avisoS || r.pendiente || !(r.casas || []).length) continue;
       const ext = await extraSalida(r);
       await notificar("Se va mañana: instrucciones de check-out", "Mañana se va " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para abrir WhatsApp con las instrucciones de salida y apretá Enviar." + (ext.n ? (ext.pagada ? "\n💵 Pagaron unos USD " + ext.pagada + " por noche." : "") + (ext.noche ? "\n💲 Precio sugerido para la extra: USD " + ext.noche + " por noche (ya va en el mensaje; lo podés cambiar antes de enviar)." : "") + "\n🛏️ Hay lugar para " + ext.n + (ext.n === 1 ? " noche más: el mensaje ya se la ofrece." : " noches más: el mensaje ya se las ofrece.") : "\nℹ️ No hay noches libres justo después de su salida."), urlEnviar(r.id, "S"));
       r.avisoS = true; cambio = true;
@@ -1177,7 +1179,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   function filasReservas(desde, hasta, conAirbnb) {
     const res = leerRes(), filas = [];
     for (const r of res) {
-      if (r.salida < desde || r.entrada > hasta) continue;
+      if (r.pendiente || r.salida < desde || r.entrada > hasta) continue;
       const tn = totalNum(r.total), K = r.casas.length;
       r.casas.forEach(c => filas.push({ id: r.id, origen: r.origen || "", casa: c, casas: r.casas, entrada: r.entrada, salida: r.salida, noches: nochesEntre(r.entrada, r.salida),
         cliente: r.cliente || "", telefono: r.telefono || "", total: tn == null ? null : Math.round(tn / K * 100) / 100, totalTxt: r.total || "", personas: r.personas || null,
@@ -1273,9 +1275,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       return j.ok ? { ok: true, n: j.n } : { ok: false, mensaje: "La planilla respondió: " + (j.error || "error") };
     } catch (e) { console.error("[planilla]", e.message); return { ok: false, mensaje: "No pude hablar con la planilla: " + e.message }; }
   }
-  const planillaDe = id => { const r = leerRes().find(x => x.id === id); return r ? planillaEnviar([r]) : Promise.resolve({ ok: false }); };
+  const planillaDe = id => { const r = leerRes().find(x => x.id === id); return r && !r.pendiente ? planillaEnviar([r]) : Promise.resolve({ ok: false }); };
   app.post("/api/admin/planilla/sincronizar", checkAuth, async (req, res) => {
-    const r = await planillaEnviar(leerRes().filter(x => x.entrada && x.salida));
+    const r = await planillaEnviar(leerRes().filter(x => x.entrada && x.salida && !x.pendiente));
     res.json(r.ok ? { ok: true, mensaje: "✅ Planilla actualizada (" + r.n + " filas)." } : r);
   });
   // ---- Gastos mensuales: servicios fijos (con cuenta y casa) + gastos variables (gasto / inversión) ----
@@ -1382,11 +1384,48 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   });
 
   // Cancela una reserva registrada: la saca de la lista y libera sus noches (salvo las que cubra otra reserva de la lista)
+  // Reserva ya cargada pero sin seña: libera las fechas y la deja como pendiente
+  app.post("/api/admin/reservas/pasar-a-pendiente", checkAuth, (req, res) => {
+    const id = String((req.body || {}).id || ""), arr = leerRes(), r = arr.find(x => x.id === id);
+    if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
+    if (r.pendiente) return res.json({ ok: true, mensaje: "Esa reserva ya estaba pendiente de seña." });
+    const resto = arr.filter(x => x.id !== id && !x.pendiente);
+    let liberadas = 0;
+    try {
+      const cfg = readConfig(); cfg.availability = cfg.availability || {};
+      for (const cid of (r.casas || [])) {
+        const set = new Set(cfg.availability[cid] || []);
+        for (let k = r.entrada; k < r.salida; k = dia(k, 1)) {
+          const tapada = resto.some(x => x.casas.includes(cid) && x.entrada <= k && k < x.salida);
+          if (!tapada && set.delete(k)) liberadas++;
+        }
+        cfg.availability[cid] = [...set].sort();
+      }
+      writeConfig(cfg);
+    } catch (e) { return res.json({ ok: false, mensaje: "No pude liberar las fechas: " + e.message }); }
+    planillaEnviar([], (r.casas || []).map(c => id + ":" + c)).catch(() => {});
+    r.pendiente = true; delete r.confirmada; guardarRes(arr);
+    res.json({ ok: true, mensaje: "⏳ Pasada a pendiente de seña: " + (r.cliente || r.telefono) + ", Casa " + r.casas.join("+") + ", " + fmtLargo(r.entrada) + " → " + fmtLargo(r.salida) + ". Se liberaron " + liberadas + " noches en el calendario." });
+  });
+  // Seña recibida: recién ahí se bloquean las fechas de una reserva pendiente
+  app.post("/api/admin/reservas/confirmar-sena", checkAuth, async (req, res) => {
+    const b = req.body || {}, id = String(b.id || ""), arr = leerRes(), r = arr.find(x => x.id === id);
+    if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
+    if (!r.pendiente) return res.json({ ok: true, mensaje: "Esa reserva ya estaba confirmada." });
+    let choque = [];
+    try { const d = await disp(r.entrada, r.salida, 0); choque = (r.casas || []).filter(cid => { const c = (d.casas || []).find(x => Number(x.id) === Number(cid)); return c && !c.libre; }); } catch (e) {}
+    if (choque.length && !b.forzar) return res.json({ ok: false, choque: true, mensaje: "⚠️ La Casa " + choque.join(" y ") + " ya figura ocupada en esas fechas (alguien la reservó mientras esperabas la seña). No bloqueé nada." });
+    try { (r.casas || []).forEach(cid => bloquearFechas(cid, r.entrada, r.salida)); } catch (e) { return res.json({ ok: false, mensaje: "No pude bloquear las fechas: " + e.message }); }
+    delete r.pendiente; r.confirmada = new Date().toISOString(); guardarRes(arr);
+    let plan = null; if (process.env.SHEETS_URL) plan = await planillaEnviar([r]);
+    res.json({ ok: true, mensaje: "✅ Seña recibida: fechas bloqueadas (Casa " + r.casas.join(" y ") + ", " + fmtLargo(r.entrada) + " → " + fmtLargo(r.salida) + ")." + (plan ? (plan.ok ? " 📊 Cargada en la planilla." : " ⚠️ No se cargó en la planilla: " + plan.mensaje) : "") });
+  });
   app.post("/api/admin/reservas/cancelar", checkAuth, (req, res) => {
     const id = String((req.body || {}).id || "");
     const arr = leerRes(), r = arr.find(x => x.id === id);
     if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
     const resto = arr.filter(x => x.id !== id);
+    if (r.pendiente) { guardarRes(resto); return res.json({ ok: true, mensaje: "Reserva pendiente descartada: " + (r.cliente || r.telefono) + ", Casa " + r.casas.join("+") + ". No había fechas bloqueadas." }); }
     planillaEnviar([], r.casas.map(c => id + ":" + c)).catch(() => {});
     try {
       const cfg = readConfig();
@@ -1417,7 +1456,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "📅 Entrada: " + fmtLargo(c.entrada) + " – desde 14:00 h",
       "📅 Salida: " + fmtLargo(c.salida) + " – hasta 10:00 h",
       "💰 Total: " + total,
-      ...(c.sena ? ["💳 Seña para confirmar: " + c.sena, ...(c.saldo ? ["💵 Saldo restante: " + c.saldo] : []), "💬 Te enviamos a continuación los medios de pago para la seña."] : []), "",
+      ...(c.sena ? ["💳 Seña para confirmar: " + c.sena, ...(c.saldo ? ["💵 Saldo restante: " + c.saldo] : []), "💬 Te enviamos a continuación los medios de pago para la seña."] : []),
+      ...(c.pendiente ? ["", "⏳ *IMPORTANTE:* la reserva queda *confirmada recién cuando recibimos la seña*. Hasta entonces, las fechas siguen disponibles para otras personas, que pueden reservar antes."] : []), "",
       "🛏️ Incluye ropa de cama.",
       "🧴 Traer toallas personales.", "",
       "🚫 *CONDICIONES IMPORTANTES*", "",
@@ -1458,6 +1498,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const entrada = fecha(b.entrada), salida = fecha(b.salida);
     const tel = telUY(b.telefono), nom1 = String(b.nombre || "").replace(/\s+/g, " ").trim().slice(0, 40), ape = String(b.apellido || "").replace(/\s+/g, " ").trim().slice(0, 40), nombre = (nom1 + " " + ape).trim();
     const idioma = /^(es|en|pt)$/.test(b.idioma) ? b.idioma : idiomaDeTel(tel);
+    const pend = (b.pendiente === true || b.pendiente === "si") && b.plataforma !== "AIRBNB";
     const falta = [];
     if (!casas.length) falta.push("la casa");
     if (!entrada) falta.push("la fecha de entrada");
@@ -1488,7 +1529,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const senaAprox = senaN != null && moneda === "USD" ? Math.round(senaN * tasaX / 10) * 10 : null;
     const saldoTxt = senaN != null && n != null && n > senaN ? (moneda === "UYU" ? "$ " + (n - senaN) + " UYU" : "USD " + (n - senaN)) : "";
     const detRegistro = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox });
-    const detEs = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox, sena: senaTxt, senaAprox, saldo: saldoTxt });
+    const detEs = detallesCampos({ casas, entrada, salida, total: totalTxt, aprox, sena: senaTxt, senaAprox, saldo: saldoTxt, pendiente: pend });
     const detalles = IDIOMAS.traducir(detEs, idioma);
     const pg = senaTxt ? mensajePagos({ tel, casas, sena: senaTxt }) : { texto: "", falta: [] };
     const pagos = pg.texto ? IDIOMAS.traducir(pg.texto, idioma) : "";
@@ -1497,7 +1538,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (!tel || tel.length < 8) return res.json(Object.assign({ ok: false, mensaje: "Falta el teléfono del cliente (con código de país si no es de Uruguay)." }, base));
     if (!nom1 || !ape) return res.json(Object.assign({ ok: false, mensaje: "Falta el " + (!nom1 ? "nombre" : "apellido") + " del cliente." }, base));
     let out = "";
-    await registrarReserva(detRegistro + "\nCliente: " + nombre + " " + tel, async m => { out = m; });
+    await registrarReserva(detRegistro + "\nCliente: " + nombre + " " + tel, async m => { out = m; }, { sinBloquear: pend });
     const ok = /Reserva registrada|Ya la tenía/.test(out);
     if (ok) {
       const arr = leerRes(), r = arr.find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida);
@@ -1510,7 +1551,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
          guardarRes(arr); }
     }
     let planilla = null;
-    if (ok && process.env.SHEETS_URL) { const r2 = leerRes().find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida); if (r2) planilla = await planillaEnviar([r2]); }
+    if (ok && !pend && process.env.SHEETS_URL) { const r2 = leerRes().find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida); if (r2) planilla = await planillaEnviar([r2]); }
     res.json(Object.assign({ ok, planilla, mensaje: out.replace(/\*/g, "") + (planilla ? (planilla.ok ? "\n📊 Cargada en la planilla." : "\n⚠️ No se cargó en la planilla: " + planilla.mensaje) : ""), enlace: ok ? "https://wa.me/" + tel + "?text=" + encodeURIComponent(detalles) : "" }, base));
   });
   // Prueba del mensaje de check-out desde /registrar (solo lo devuelve para verlo, no envía nada)
@@ -1554,7 +1595,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   // Resumen por mes (según el mes de la entrada): total, comisión e impuesto a pagar a DGI
   app.get("/api/admin/impuestos", checkAuth, (req, res) => {
     const meses = {};
-    for (const r of leerRes()) {
+    for (const r of leerRes().filter(x => !x.pendiente)) {
       const usd = totalUSDde(r), mes = r.entrada.slice(0, 7);
       const m = meses[mes] = meses[mes] || { mes, reservas: [], totalUSD: 0, comisionUSD: 0, impuestoUSD: 0, impuestoUYU: 0, directasN: 0, directasUSD: 0 };
       const imp = impuestoPct(r);
@@ -1573,8 +1614,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   app.get("/api/admin/reservas", checkAuth, (req, res) => {
     const hoy = hoyUY();
     res.json(leerRes().filter(r => r.salida >= hoy).sort((x, y) => x.entrada.localeCompare(y.entrada)).map(r => Object.assign({}, r, {
-      enlaceD: "https://wa.me/" + r.telefono + "?text=" + encodeURIComponent(IDIOMAS.traducir(detallesCampos({ casas: r.casas, entrada: r.entrada, salida: r.salida, total: r.total || "" }), r.idioma || idiomaDeTel(r.telefono))),
-      enlaceA: mensajeAcceso(r, "A") ? urlEnviar(r.id, "A") : "", enlaceB: !CLAVES_ANTES && mensajeAcceso(r, "B") ? urlEnviar(r.id, "B") : "",
+      enlaceD: "https://wa.me/" + r.telefono + "?text=" + encodeURIComponent(IDIOMAS.traducir(detallesCampos({ casas: r.casas, entrada: r.entrada, salida: r.salida, total: r.total || "", pendiente: !!r.pendiente }), r.idioma || idiomaDeTel(r.telefono))),
+      enlaceA: !r.pendiente && mensajeAcceso(r, "A") ? urlEnviar(r.id, "A") : "", enlaceB: !r.pendiente && !CLAVES_ANTES && mensajeAcceso(r, "B") ? urlEnviar(r.id, "B") : "",
     })));
   });
   // Para disparar el resumen a mano o desde un servicio externo que despierte el servidor cada mañana:
