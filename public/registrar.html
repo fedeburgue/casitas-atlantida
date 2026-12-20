@@ -123,6 +123,16 @@
       <button class="sec" id="pegar" type="button">📋 Pegar lo copiado</button>
       <button class="sec" id="regp" type="button">Registrar este mensaje (usa nombre y teléfono de arriba)</button>
     </details>
+    <details>
+      <summary>Probar el mensaje de check-out (solo lo muestra, no envía nada)</summary>
+      <div class="row">
+        <div><label for="sc">Casa</label><select id="sc"><option value="1">Casa 1</option><option value="2">Casa 2</option><option value="3">Casa 3</option><option value="4">Casa 4</option></select></div>
+        <div><label for="si">Idioma</label><select id="si"><option value="es">Español</option><option value="en">English</option><option value="pt">Português</option></select></div>
+        <div><label for="sn">Noches extra libres</label><select id="sn"><option value="0">Ninguna</option><option value="1">1 noche</option><option value="2">2 noches</option><option value="3">3 noches</option></select></div>
+      </div>
+      <button class="sec" id="sver" type="button">Ver mensaje</button>
+      <textarea id="sres" readonly style="min-height:320px;margin-top:8px" placeholder="Acá aparece el mensaje"></textarea>
+    </details>
     <h2>Próximas reservas registradas</h2>
     <div id="lista"></div>
   </div>
@@ -243,6 +253,10 @@ $("regp").onclick = async () => {
 mostrar();
 </script>
 <script>
+$("sver").onclick = async () => {
+  const r = await api("/api/admin/salida-prueba?casas=" + $("sc").value + "&idioma=" + $("si").value + "&n=" + $("sn").value);
+  $("sres").value = (r.j && r.j.mensaje) || "No se pudo armar el mensaje.";
+};
 $("bot3").onclick = async () => {
   const o = $("bot3res"); o.textContent = "Enviando…";
   const r = await api("/api/admin/reservas/botones", { method: "POST", body: JSON.stringify(window._ult) }); const j = r.j;

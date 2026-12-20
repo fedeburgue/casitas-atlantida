@@ -1506,6 +1506,11 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (ok && process.env.SHEETS_URL) { const r2 = leerRes().find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida); if (r2) planilla = await planillaEnviar([r2]); }
     res.json(Object.assign({ ok, planilla, mensaje: out.replace(/\*/g, "") + (planilla ? (planilla.ok ? "\n📊 Cargada en la planilla." : "\n⚠️ No se cargó en la planilla: " + planilla.mensaje) : ""), enlace: ok ? "https://wa.me/" + tel + "?text=" + encodeURIComponent(detalles) : "" }, base));
   });
+  // Prueba del mensaje de check-out desde /registrar (solo lo devuelve para verlo, no envía nada)
+  app.get("/api/admin/salida-prueba", checkAuth, (req, res) => {
+    const casas = String(req.query.casas || "1").split(",").map(Number).filter(n => n >= 1 && n <= 4), n = Math.max(0, Math.min(3, parseInt(req.query.n, 10) || 0));
+    res.json({ mensaje: mensajeSalida({ cliente: "María", casas: casas.length ? casas : [1], salida: dia(hoyUY(), 1), idioma: String(req.query.idioma || "es"), telefono: "" }, { n }) });
+  });
   // 3.er mensaje: botones de ubicación y normas, enviados por el bot (solo llega si el cliente escribió en las últimas 24 h)
   app.post("/api/admin/reservas/botones", checkAuth, async (req, res) => {
     const b = req.body || {}, tel = telUY(b.telefono);
@@ -1574,6 +1579,13 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     res.type("text/plain").send("Revisado.");
   });
   setInterval(revisarResumenDiario, 10 * 60 * 1000);
+  // Prueba del mensaje de check-out (solo lo muestra en pantalla, no envía nada):
+  // /wa-salida-prueba?clave=TU_WA_VERIFY_TOKEN&casas=1,2&idioma=en&n=1   (n = noches extra libres para la oferta, 0 = sin oferta)
+  app.get("/wa-salida-prueba", (req, res) => {
+    if (!VERIFY || req.query.clave !== VERIFY) return res.status(403).type("text/plain").send("Clave incorrecta.");
+    const casas = String(req.query.casas || "1").split(",").map(Number).filter(n => n >= 1 && n <= 4), n = Math.max(0, Math.min(3, parseInt(req.query.n, 10) || 0));
+    res.type("text/plain; charset=utf-8").send(mensajeSalida({ cliente: String(req.query.nombre || "María"), casas: casas.length ? casas : [1], salida: dia(hoyUY(), 1), idioma: String(req.query.idioma || "es"), telefono: "" }, { n }));
+  });
   setInterval(revisarSalidas, 10 * 60 * 1000);
   app.get("/wa-confirmar", async (req, res) => {
     res.set("X-Robots-Tag", "noindex");
