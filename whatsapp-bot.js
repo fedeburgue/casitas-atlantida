@@ -723,13 +723,18 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   /* ---------- salida: instrucciones de check-out la noche anterior + oferta de noches extra ---------- */
   // Cuántas noches seguidas (hasta 3) están libres justo después de la salida, en todas las casas de la reserva
   async function extraSalida(r) {
-    const casas = r.casas || []; let n = 0, usd = 0;
+    const casas = r.casas || []; let n = 0, tabla = 0;
     for (let i = 1; i <= 3 && casas.length; i++) {
       let j; try { j = await disp(r.salida, dia(r.salida, i), 0); } catch (e) { break; }
       if (!casas.every(id => { const c = (j.casas || []).find(x => Number(x.id) === Number(id)); return !!(c && c.libre); })) break;
-      n = i; usd = j.precioTotal ? j.precioTotal.usd * casas.length : 0;
+      n = i; tabla = j.precioTotal ? j.precioTotal.usd : 0;
     }
-    return { n, usd };
+    // Precio sugerido por noche y por casa: lo menor entre lo que pagaron y la tabla de esa fecha, menos USD 20; piso USD 100 y nunca más que la tabla
+    const u = totalUSDde(r), nn = nochesEntre(r.entrada, r.salida);
+    const pagada = u && nn > 0 && casas.length ? u / nn / casas.length : 0, tablaN = n && tabla ? tabla / n : 0, ref = [pagada, tablaN].filter(x => x > 0);
+    let noche = 0;
+    if (n && ref.length) { noche = Math.max(100, Math.round(Math.min.apply(null, ref) - 20)); if (tablaN) noche = Math.min(noche, Math.round(tablaN)); }
+    return { n, noche, usd: noche * n * casas.length, pagada: Math.round(pagada) };
   }
   const SAL_T = {
     es: { dias: DIAS_SEM, meses: MESES_L, fecha: (d, n, m) => d + " " + n + " de " + m, huesped: "Huésped", casa: "Casa", y: " y ", noche: "buenas noches! 🌙",
@@ -738,7 +743,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       basura: "✅ Sacar la basura.", ropa: "✅ En lo posible, dejar juntas en un solo lugar la ropa de cama y la toalla de mano.", antes: "✅ Antes de salir: cerrar la puerta principal, activar la alarma y dejar ",
       llaves: "las llaves", llavesP: "dentro del bloque en el parrillero del patio trasero", llavesC: "en la cajita de seguridad", porton: "*Control portón corredizo dejarlo dentro de la casa, arriba de la mesa.",
       quedar1: "una noche más", quedarN: n => n + " noches más", ofrece: "🌴 ¿Les gustaría *quedarse ", disp1: "*? Tenemos disponible la noche del ", dispN: "*? Tenemos disponible hasta el ",
-      cierreOf: ". Si les interesa, avísenme por acá y les paso el valor. 😊", gracias: "Muchas gracias por su colaboración.", fin: "¡Será un gusto recibirlos nuevamente! 🌴✨" },
+      por: " por *USD ", tot: " en total*", cierreOf: ". Si les interesa, avísenme por acá y se las reservo. 😊", gracias: "Muchas gracias por su colaboración.", fin: "¡Será un gusto recibirlos nuevamente! 🌴✨" },
     en: { dias: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], meses: ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
       fecha: (d, n, m) => d + ", " + m + " " + n, huesped: "Guest", casa: "House", y: " and ", noche: "good evening! 🌙",
       saludo: "We hope you're enjoying your last night and that you had a wonderful stay!", rec: "*Just a reminder: check-out is tomorrow by 10 AM.*",
@@ -746,7 +751,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       basura: "✅ Take out the trash.", ropa: "✅ If possible, leave the bed linen and the hand towel together in one place.", antes: "✅ Before leaving: close the main door, activate the alarm and leave ",
       llaves: "the keys", llavesP: "inside the block at the barbecue in the back patio", llavesC: "in the lockbox", porton: "*Please leave the sliding gate remote control inside the house, on the table.",
       quedar1: "one more night", quedarN: n => n + " more nights", ofrece: "🌴 Would you like to *stay ", disp1: "*? We have availability for the night of ", dispN: "*? We have availability until ",
-      cierreOf: ". If you're interested, let us know here and we'll send you the price. 😊", gracias: "Thank you very much for your cooperation.", fin: "We'll be happy to welcome you again! 🌴✨" },
+      por: " for *USD ", tot: " in total*", cierreOf: ". If you're interested, let us know here and we'll book it for you. 😊", gracias: "Thank you very much for your cooperation.", fin: "We'll be happy to welcome you again! 🌴✨" },
     pt: { dias: ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"], meses: ["", "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
       fecha: (d, n, m) => d + ", " + n + " de " + m, huesped: "Hóspede", casa: "Casa", y: " e ", noche: "boa noite! 🌙",
       saludo: "Esperamos que estejam aproveitando a última noite e que tenham tido uma linda estadia!", rec: "*Lembramos que amanhã o check-out é até as 10h.*",
@@ -754,7 +759,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       basura: "✅ Levar o lixo para fora.", ropa: "✅ Se possível, deixar a roupa de cama e a toalha de mão juntas em um só lugar.", antes: "✅ Antes de sair: fechar a porta principal, ativar o alarme e deixar ",
       llaves: "as chaves", llavesP: "dentro do bloco na churrasqueira do pátio dos fundos", llavesC: "na caixinha de segurança", porton: "*Controle do portão de correr: deixar dentro da casa, em cima da mesa.",
       quedar1: "mais uma noite", quedarN: n => "mais " + n + " noites", ofrece: "🌴 Gostariam de *ficar ", disp1: "*? Temos disponível a noite de ", dispN: "*? Temos disponível até ",
-      cierreOf: ". Se tiverem interesse, nos avisem por aqui e passamos o valor. 😊", gracias: "Muito obrigado pela colaboração.", fin: "Será um prazer recebê-los novamente! 🌴✨" },
+      por: " por *USD ", tot: " no total*", cierreOf: ". Se tiverem interesse, nos avisem por aqui e reservamos para vocês. 😊", gracias: "Muito obrigado pela colaboração.", fin: "Será um prazer recebê-los novamente! 🌴✨" },
   };
   function mensajeSalida(r, ext) {
     const idi = /^(es|en|pt)$/.test(r.idioma) ? r.idioma : (idiomaDeTel(r.telefono) || "es"), T = SAL_T[idi] || SAL_T.es;
@@ -764,7 +769,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (parr.length) gr.push([parr, T.llavesP]);
     if (caj.length) gr.push([caj, T.llavesC]);
     const llaves = gr.length > 1 ? T.llaves + " (" + gr.map(g => T.casa + " " + g[0].join(T.y) + ": " + g[1]).join("; ") + ")" : gr.length ? T.llaves + " " + gr[0][1] : T.llaves;
-    const oferta = ext && ext.n ? T.ofrece + (ext.n === 1 ? T.quedar1 : T.quedarN(ext.n)) + (ext.n === 1 ? T.disp1 + f(r.salida) : T.dispN + f(dia(r.salida, ext.n))) + T.cierreOf : "";
+    const oferta = ext && ext.n ? T.ofrece + (ext.n === 1 ? T.quedar1 : T.quedarN(ext.n)) + (ext.n === 1 ? T.disp1 + f(r.salida) : T.dispN + f(dia(r.salida, ext.n))) + (ext.usd ? T.por + ext.usd + (ext.n * casas.length > 1 ? T.tot : "*") : "") + T.cierreOf : "";
     return [
       "*" + (nombre || T.huesped) + "*, " + T.noche,
       T.saludo,
@@ -782,7 +787,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     for (const r of res) {
       if (!r.telefono || r.salida !== man || r.avisoS || !(r.casas || []).length) continue;
       const ext = await extraSalida(r);
-      await notificar("Se va mañana: instrucciones de check-out", "Mañana se va " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para abrir WhatsApp con las instrucciones de salida y apretá Enviar." + (ext.n ? (() => { const u = totalUSDde(r), nn = nochesEntre(r.entrada, r.salida); return u && nn > 0 ? "\n💵 Pagaron unos USD " + Math.round(u / nn) + " por noche (para que fijes el precio de la extra)." : ""; })() + "\n🛏️ Hay lugar para " + ext.n + (ext.n === 1 ? " noche más: el mensaje ya se la ofrece." : " noches más: el mensaje ya se las ofrece.") : "\nℹ️ No hay noches libres justo después de su salida."), urlEnviar(r.id, "S"));
+      await notificar("Se va mañana: instrucciones de check-out", "Mañana se va " + (r.cliente || r.telefono) + " (Casa " + r.casas.join("+") + "). Tocá para abrir WhatsApp con las instrucciones de salida y apretá Enviar." + (ext.n ? (ext.pagada ? "\n💵 Pagaron unos USD " + ext.pagada + " por noche." : "") + (ext.noche ? "\n💲 Precio sugerido para la extra: USD " + ext.noche + " por noche (ya va en el mensaje; lo podés cambiar antes de enviar)." : "") + "\n🛏️ Hay lugar para " + ext.n + (ext.n === 1 ? " noche más: el mensaje ya se la ofrece." : " noches más: el mensaje ya se las ofrece.") : "\nℹ️ No hay noches libres justo después de su salida."), urlEnviar(r.id, "S"));
       r.avisoS = true; cambio = true;
     }
     if (cambio) guardarRes(res);
@@ -1176,7 +1181,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       const tn = totalNum(r.total), K = r.casas.length;
       r.casas.forEach(c => filas.push({ id: r.id, origen: r.origen || "", casa: c, casas: r.casas, entrada: r.entrada, salida: r.salida, noches: nochesEntre(r.entrada, r.salida),
         cliente: r.cliente || "", telefono: r.telefono || "", total: tn == null ? null : Math.round(tn / K * 100) / 100, totalTxt: r.total || "", personas: r.personas || null,
-        plataforma: r.plataforma || "WHATS", comision: typeof r.comision === "number" ? r.comision : null, impuesto: typeof r.impuesto === "number" ? r.impuesto : null, pais: r.pais || paisDe(r.telefono), ciudad: r.ciudad || "", autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "", editable: true }));
+        plataforma: r.plataforma || "WHATS", comision: typeof r.comision === "number" ? r.comision : null, impuesto: typeof r.impuesto === "number" ? r.impuesto : null, pais: r.pais || paisDe(r.telefono), ciudad: r.ciudad || "", estado: r.estado || "", autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "", editable: true }));
     }
     if (conAirbnb && external) {
       const cfg = readConfig();
@@ -1256,7 +1261,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     return { clave: r.id + ":" + c, cliente: r.cliente || "", entrada: r.entrada, salida: r.salida, casa: c,
       precioNoche: tn == null ? null : Math.round(tn / K / noches * 100) / 100,
       plataforma: r.plataforma || "WHATS", comisionPct: typeof r.comision === "number" ? r.comision : null,
-      pais: r.pais || paisDe(r.telefono), ciudad: r.ciudad || "", autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "" };
+      pais: r.pais || paisDe(r.telefono), ciudad: [r.estado, r.ciudad].filter(Boolean).join(" / "), autoElec: r.autoElec || "", sillas: r.sillas || "", obs: r.obs || "" };
   };
   async function planillaEnviar(reservas, borrar, gastos) {
     const url = process.env.SHEETS_URL, clave = process.env.SHEETS_CLAVE;
@@ -1360,7 +1365,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const b = req.body || {}, arr = leerRes(), r = arr.find(x => x.id === String(b.id || ""));
     if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
     const t = (v, n) => String(v == null ? "" : v).slice(0, n).trim();
-    r.cliente = t(b.cliente, 80) || r.cliente; r.total = t(b.total, 40); r.plataforma = t(b.plataforma, 20) || "WHATS"; r.pais = t(b.pais, 20); r.ciudad = t(b.ciudad, 40); r.obs = t(b.obs, 200);
+    r.cliente = t(b.cliente, 80) || r.cliente; r.total = t(b.total, 40); r.plataforma = t(b.plataforma, 20) || "WHATS"; r.pais = t(b.pais, 20); r.ciudad = t(b.ciudad, 40); r.estado = t(b.estado, 40); r.obs = t(b.obs, 200);
     { const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); }
     r.autoElec = ["si", "no"].includes(b.autoElec) ? b.autoElec : r.autoElec; r.sillas = /^(si|no|[1-4])$/.test(String(b.sillas)) ? String(b.sillas) : r.sillas;
     guardarRes(arr); planillaDe(r.id).catch(() => {}); res.json({ ok: true, mensaje: "Guardado." });
@@ -1500,7 +1505,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         { const sn = Math.max(0, Math.min(4, parseInt(b.sillas, 10) || 0)), extra = ["bebe", "nino", "persona"].includes(b.extra) ? b.extra : "";
           r.mascota = b.mascota === "si" ? "si" : "no"; r.extra = extra; r.autoElec = b.carga === "si" ? "si" : "no"; r.sillas = sn ? String(sn) : "no";
           r.obs = [r.mascota === "si" ? "mascota" : "", { bebe: "bebé", nino: "niño", persona: "persona extra" }[extra] || ""].filter(Boolean).join(", "); }
-         if (senaTxt) { r.sena = senaTxt; r.senaMonto = senaN; r.saldo = saldoTxt; } guardarRes(arr); }
+         if (senaTxt) { r.sena = senaTxt; r.senaMonto = senaN; r.saldo = saldoTxt; }
+         { const tt = (v, n) => String(v == null ? "" : v).slice(0, n).trim(); if (b.pais) r.pais = tt(b.pais, 20); if (b.estado) r.estado = tt(b.estado, 40); if (b.ciudad) r.ciudad = tt(b.ciudad, 40); }
+         guardarRes(arr); }
     }
     let planilla = null;
     if (ok && process.env.SHEETS_URL) { const r2 = leerRes().find(x => x.telefono === tel && x.entrada === entrada && x.salida === salida); if (r2) planilla = await planillaEnviar([r2]); }
@@ -1508,8 +1515,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   });
   // Prueba del mensaje de check-out desde /registrar (solo lo devuelve para verlo, no envía nada)
   app.get("/api/admin/salida-prueba", checkAuth, (req, res) => {
-    const casas = String(req.query.casas || "1").split(",").map(Number).filter(n => n >= 1 && n <= 4), n = Math.max(0, Math.min(3, parseInt(req.query.n, 10) || 0));
-    res.json({ mensaje: mensajeSalida({ cliente: "María", casas: casas.length ? casas : [1], salida: dia(hoyUY(), 1), idioma: String(req.query.idioma || "es"), telefono: "" }, { n }) });
+    const casas = String(req.query.casas || "1").split(",").map(Number).filter(n => n >= 1 && n <= 4), n = Math.max(0, Math.min(3, parseInt(req.query.n, 10) || 0)), p = parseInt(req.query.p, 10) || 110;
+    res.json({ mensaje: mensajeSalida({ cliente: "María", casas: casas.length ? casas : [1], salida: dia(hoyUY(), 1), idioma: String(req.query.idioma || "es"), telefono: "" }, { n, noche: p, usd: p * n * casas.length }) });
   });
   // 3.er mensaje: botones de ubicación y normas, enviados por el bot (solo llega si el cliente escribió en las últimas 24 h)
   app.post("/api/admin/reservas/botones", checkAuth, async (req, res) => {
@@ -1583,8 +1590,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   // /wa-salida-prueba?clave=TU_WA_VERIFY_TOKEN&casas=1,2&idioma=en&n=1   (n = noches extra libres para la oferta, 0 = sin oferta)
   app.get("/wa-salida-prueba", (req, res) => {
     if (!VERIFY || req.query.clave !== VERIFY) return res.status(403).type("text/plain").send("Clave incorrecta.");
-    const casas = String(req.query.casas || "1").split(",").map(Number).filter(n => n >= 1 && n <= 4), n = Math.max(0, Math.min(3, parseInt(req.query.n, 10) || 0));
-    res.type("text/plain; charset=utf-8").send(mensajeSalida({ cliente: String(req.query.nombre || "María"), casas: casas.length ? casas : [1], salida: dia(hoyUY(), 1), idioma: String(req.query.idioma || "es"), telefono: "" }, { n }));
+    const casas = String(req.query.casas || "1").split(",").map(Number).filter(n => n >= 1 && n <= 4), n = Math.max(0, Math.min(3, parseInt(req.query.n, 10) || 0)), p = parseInt(req.query.p, 10) || 110;
+    res.type("text/plain; charset=utf-8").send(mensajeSalida({ cliente: String(req.query.nombre || "María"), casas: casas.length ? casas : [1], salida: dia(hoyUY(), 1), idioma: String(req.query.idioma || "es"), telefono: "" }, { n, noche: p, usd: p * n * casas.length }));
   });
   setInterval(revisarSalidas, 10 * 60 * 1000);
   app.get("/wa-confirmar", async (req, res) => {
