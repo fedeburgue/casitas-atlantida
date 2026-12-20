@@ -994,6 +994,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     res.sendStatus(403);
   });
 
+  const fallos = {}; // entregas fallidas por teléfono (las avisa WhatsApp por el webhook "statuses")
   const seen = new Map();
   setInterval(() => { const t = Date.now() - 3600 * 1000; for (const [k, v] of seen) if (v < t) seen.delete(k); }, 10 * 60 * 1000).unref();
 
@@ -1018,6 +1019,12 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
           }
           save();
           continue;
+        }
+        for (const st of ((ch.value || {}).statuses || [])) {
+          if (st.status !== "failed") continue;
+          const er = (st.errors || [])[0] || {};
+          console.error("[wa] mensaje NO entregado a", st.recipient_id, "- código", er.code, er.title || er.message || "");
+          fallos[String(st.recipient_id || "").replace(/\D/g, "")] = { ts: Date.now(), code: er.code };
         }
         for (const m of ((ch.value || {}).messages || [])) {
           if (seen.has(m.id)) continue;
@@ -1435,14 +1442,23 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const idioma = /^(es|en|pt)$/.test(b.idioma) ? b.idioma : idiomaDeTel(tel);
     const s = sessions[tel] || (sessions[tel] = { step: "inicio", d: {}, ts: Date.now() });
     s.lang = idioma; save();
-    const ok = await infoBotones(tel);
-    if (ok) return res.json({ ok: true, mensaje: "✅ Mensaje con botones enviado." });
+    const t0 = Date.now(), ok0 = await infoBotones(tel);
+    let ok = !!ok0;
+    if (ok) { // WhatsApp acepta el envío y recién después avisa si no pudo entregarlo (ej. pasaron más de 24 h): esperamos ese aviso unos segundos
+      const fin = tel.slice(-8);
+      for (let i = 0; i < 16 && ok; i++) {
+        await new Promise(r => setTimeout(r, 500));
+        if (Object.keys(fallos).some(k => k.slice(-8) === fin && fallos[k].ts >= t0)) ok = false;
+      }
+    }
     const cs = (Array.isArray(b.casas) ? b.casas : []).map(Number).filter(n => n >= 1 && n <= 4), otras = cs.filter(c => c !== 3);
     const L = [];
     if (!cs.length || otras.length) L.push("📍 " + (otras.length > 1 ? "Casas " + otras.join(" y ") : otras.length ? "Casa " + otras[0] : "Casas 1, 2 y 4") + ": " + MAPA_OTRAS);
     if (cs.includes(3)) L.push("📍 Casa 3: " + MAPA_CASA3);
     L.push("📖 Normas de estadía: " + NORMAS);
-    res.json({ ok: false, mensaje: "WhatsApp no deja enviar botones si el cliente no te escribió en las últimas 24 horas. Te dejo el mismo contenido como enlaces para mandar a mano.", enlace: "https://wa.me/" + tel + "?text=" + encodeURIComponent(IDIOMAS.traducir(L.join("\n"), idioma)) });
+    const enlace = "https://wa.me/" + tel + "?text=" + encodeURIComponent(IDIOMAS.traducir(L.join("\n"), idioma));
+    if (ok) return res.json({ ok: true, mensaje: "✅ Mensaje con botones enviado. Si el cliente no te escribió en las últimas 24 h, WhatsApp puede no entregarlo: en ese caso usá el enlace.", enlace });
+    res.json({ ok: false, mensaje: "WhatsApp no entregó los botones (el cliente no te escribió en las últimas 24 horas). Te dejo el mismo contenido como enlaces para mandar a mano.", enlace: "https://wa.me/" + tel + "?text=" + encodeURIComponent(IDIOMAS.traducir(L.join("\n"), idioma)) });
   });
   // Comisión de cada plataforma e impuesto (IRPF/IRNR, anticipo DGI) en %. Se pueden cambiar en config.business.comisiones / config.business.impuestos
   const COMIS = () => Object.assign({ WHATS: 0, AIRBNB: 18.91, BOOKING: 15, OTRO: 0 }, ((readConfig().business || {}).comisiones) || {});

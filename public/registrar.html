@@ -247,7 +247,7 @@ $("bot3").onclick = async () => {
   const o = $("bot3res"); o.textContent = "Enviando…";
   const r = await api("/api/admin/reservas/botones", { method: "POST", body: JSON.stringify(window._ult) }); const j = r.j;
   o.innerHTML = ""; o.append(j.mensaje || "Error");
-  if (!j.ok && j.enlace) { const a = document.createElement("a"); a.href = j.enlace; a.target = "_blank"; a.textContent = " Abrir WhatsApp con los enlaces"; o.append(a); }
+  if (j.enlace) { const a = document.createElement("a"); a.href = j.enlace; a.target = "_blank"; a.textContent = (j.ok ? " Por las dudas: " : " ") + "Abrir WhatsApp con los enlaces"; o.append(a); }
 };
 </script>
 </body>
