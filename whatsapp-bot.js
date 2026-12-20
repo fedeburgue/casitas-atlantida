@@ -670,11 +670,28 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     casa3: "🔔 *Alarma*\n• *Para entrar:* presioná *una vez* el botón del medio del control (candado abierto 🔓). Vas a escuchar un sonido como de *pajarito* dentro de la casa: la alarma quedó desactivada.\n• *Al salir:* cerrá todas las aberturas y presioná el botón de arriba del control (candado cerrado 🔒). Vas a escuchar un *doble chiflido de pajarito*: alarma activada.",
     casa4: "🔔 *Alarma*\n• *Para entrar:* al ingresar tenés *20 segundos* para colocar la clave en el teclado. Solo la clave y listo.\n• *Al salir:* mismo procedimiento, con un conteo de *20 segundos* para salir de la casa.",
   };
-  function bloqueCasa(id, tipo, conClaves) {
+  const CASA3_ORDEN = "🚪 *Para entrar, en este orden:*\n1️⃣ Sacá todo lo que hay en la *caja de seguridad*.\n2️⃣ Abrí el *portón chico* de enfrente con su llave.\n3️⃣ *Desactivá la alarma* (botón del medio del control, candado abierto 🔓).\n4️⃣ Abrí la *puerta principal* con la llave *azul*.\n5️⃣ El *control del portón del coche* está *dentro de la casa, sobre la mesa principal*.\n6️⃣ ¡Disfrutá tu estadía! 🌴\n🎞️ Te envío también un video corto con estos pasos 👇";
+  const CASA3_CAJA = "📦 *En la caja de seguridad vas a encontrar:*\n• Llave de la *puerta principal* (la *azul*)\n• *Control de la alarma*\n• Llave de la *barbacoa*\n• Llave del *portón chico* de enfrente\n(El control del portón del coche *no* está en la caja: lo encontrás dentro de la casa, sobre la mesa principal.)";
+  /* ---------- videos: privados por reserva (casas) y públicos (guía general) ---------- */
+  // Videos de acceso: carpeta videos-privados/casa1, casa2, casa3, casa4 (NO se sirve como archivos del sitio).
+  // Cada reserva recibe un link firmado que solo funciona para su casa y hasta el día siguiente al check-out.
+  const VID_DIR = path.join(__dirname, "videos-privados");
+  const GUIA_DIR = path.join(__dirname, "public", "guia");
+  const GUIA = [["aberturas.mp4", "Cómo abrir y cerrar ventanas y puertas corredizas"], ["normas.mp4", "Normas de estadía (lo más importante)"], ["playa-carga.mp4", "Servicio de playa y carga de autos eléctricos"]];
+  const tituloVideo = f => { const s = f.replace(/\.[^.]+$/, "").replace(/^\d+[-_ ]*/, "").replace(/[-_]+/g, " ").trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Video"; };
+  const videosCasa = id => { try { return fs.readdirSync(path.join(VID_DIR, "casa" + id)).filter(f => /\.(mp4|mov|m4v)$/i.test(f)).sort(); } catch (e) { return []; } };
+  const firmaVid = (rid, casa, f) => crypto.createHmac("sha256", VERIFY || "sin-clave").update("video:" + rid + ":" + casa + ":" + f).digest("hex").slice(0, 24);
+  const urlVideo = (r, casa, f) => SITE + "/v/" + casa + "/" + encodeURIComponent(f) + "?r=" + r.id + "&k=" + firmaVid(r.id, casa, f);
+  const guiaTexto = () => { const L = GUIA.filter(([f]) => fs.existsSync(path.join(GUIA_DIR, f))).map(([f, t]) => "• " + t + ":\n" + SITE + "/guia/" + f); return L.length ? "🎬 *Videos útiles para tu estadía*\n" + L.join("\n") : ""; };
+  function bloqueCasa(id, tipo, conClaves, r) {
     const a = ACCESO[String(id)] || {}, L = [];
     const claveAlarma = a.alarma ? "\n🔐 *Clave de alarma:* " + a.alarma : "";
     if (tipo === "A") {
-      const vid = envT("WA_VIDEO_CASA" + id) || a.video; L.push(vid ? "🎥 *Cómo acceder a la casa* (mirá este video):\n" + vid : "🎥 *Cómo acceder a la casa:* a continuación te envío un video 👇");
+      const vids = r && r.id ? videosCasa(id) : [];
+      const vid = envT("WA_VIDEO_CASA" + id) || a.video;
+      if (vids.length) L.push("🎥 *Cómo acceder a la casa* (mirá " + (vids.length > 1 ? "estos videos" : "este video") + " antes de llegar):\n" + vids.map(f => (vids.length > 1 ? "• " + tituloVideo(f) + ":\n" : "") + urlVideo(r, id, f)).join("\n"));
+      else L.push(vid ? "🎥 *Cómo acceder a la casa* (mirá este video):\n" + vid : "🎥 *Cómo acceder a la casa:* a continuación te envío un video 👇");
+      if (id === 3) L.push(CASA3_ORDEN, CASA3_CAJA);
       L.push(id === 3 ? ALARMA.casa3 : id === 4 ? ALARMA.casa4 : ALARMA.ctrl12);
       if (conClaves) L.push(accesoClaves(id, a));
     } else L.push(accesoClaves(id, a));
@@ -691,10 +708,10 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const nombre = primerNombre(r.cliente), casas = r.casas || [];
     if (!casas.some(id => ACCESO[String(id)])) return "";
     const wifi = ACCESO.wifi && ACCESO.wifi.clave ? "📶 *Wifi*\nUsuario: *" + ACCESO.wifi.usuario + "*\nContraseña: *" + ACCESO.wifi.clave + "*" : "";
-    const porCasa = casas.map(id => (casas.length > 1 ? "🏠 *Casa " + id + "*\n" : "") + bloqueCasa(id, tipo, tipo === "A" && CLAVES_ANTES)).join("\n\n");
-    const seg = "⚠️ *Importante:* antes de entrar a la casa desactivá la alarma, y al salir activala, para garantizar tu seguridad y la nuestra.";
+    const porCasa = casas.map(id => (casas.length > 1 ? "🏠 *Casa " + id + "*\n" : "") + bloqueCasa(id, tipo, tipo === "A" && CLAVES_ANTES, r)).join("\n\n");
+    const seg = "⚠️ *Importante:* antes de entrar a la casa desactivá la alarma. *Cada vez que salgas, aunque sea por un rato, activala* para cuidar tus pertenencias y las nuestras.";
     if (tipo === "A") {
-      return ["¡Hola" + (nombre ? " " + nombre : "") + "! 👋 Tu llegada a *Casitas Atlántida* es el *" + fechaLinda(r.entrada) + "* 🏡", "Te dejo todo lo que necesitás para ingresar sin problemas:", porCasa, wifi, seg,
+      return ["¡Hola" + (nombre ? " " + nombre : "") + "! 👋 Tu llegada a *Casitas Atlántida* es el *" + fechaLinda(r.entrada) + "* 🏡", "Te dejo todo lo que necesitás para ingresar sin problemas:", porCasa, wifi, seg, guiaTexto(),
         "🕑 Check-in desde las 14:00 h.", (CLAVES_ANTES ? "" : "🔑 El día de tu llegada te envío por acá los códigos de acceso."), "¡Cualquier duda me escribís! 🌴"].filter(Boolean).join("\n\n");
     }
     return ["¡Hola" + (nombre ? " " + nombre : "") + "! 🎉 Hoy es el día: ¡bienvenidos a *Casitas Atlántida*! 🏖️", "Estos son los códigos de acceso:", porCasa, seg, "¡Que disfruten la estadía! Cualquier cosa me escribís por acá. 🌴"].filter(Boolean).join("\n\n");
@@ -702,7 +719,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const firmaEnv = (id, t) => crypto.createHmac("sha256", VERIFY || "sin-clave").update("enviar:" + id + ":" + t).digest("hex").slice(0, 24);
   const urlEnviar = (id, t) => SITE + "/wa-enviar?r=" + id + "&t=" + t + "&k=" + firmaEnv(id, t);
   // Si no hay link de video cargado, el video lo adjuntás vos a mano después del mensaje: el aviso te lo recuerda
-  const videoManual = r => { const f = (r.casas || []).filter(id => !(envT("WA_VIDEO_CASA" + id) || (ACCESO[String(id)] || {}).video)); return f.length ? "\n🎥 Después adjuntá el video de la Casa " + f.join(" y de la Casa ") + "." : ""; };
+  const videoManual = r => { const f = (r.casas || []).filter(id => !(envT("WA_VIDEO_CASA" + id) || (ACCESO[String(id)] || {}).video || videosCasa(id).length)); return (f.length ? "\n🎥 Después adjuntá el video de la Casa " + f.join(" y de la Casa ") + "." : "") + ((r.casas || []).includes(3) && !videosCasa(3).length ? "\n🎞️ Casa 3: adjuntá también el video corto «Cómo acceder» (paso a paso)." : ""); };
   // Avisa 3 días antes de la llegada. Si la reserva se cargó con menos de 3 días de anticipación, avisa igual (una sola vez).
   async function recordatoriosAcceso() {
     const hoy = hoyUY(), en3 = dia(hoy, 3), res = leerRes();
@@ -743,7 +760,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       saludo: "Esperamos que estén disfrutando de su última noche y que hayan tenido una hermosa estadía!", rec: "*Les recordamos que mañana hasta 10 AM es el check-out.*",
       pedir: "Al momento de retirarse, les pedimos por favor:", luces: "✅ Apagar todas las luces.", calefon: "✅ Desenchufar el calefón.", ventanas: "✅ Cerrar todas las ventanas y bajar las cortinas.",
       basura: "✅ Sacar la basura.", ropa: "✅ En lo posible, dejar juntas en un solo lugar la ropa de cama y la toalla de mano.", antes: "✅ Antes de salir: cerrar la puerta principal, activar la alarma y dejar ",
-      llaves: "las llaves", llavesP: "dentro del bloque en el parrillero del patio trasero", llavesC: "en la cajita de seguridad", porton: "*Control portón corredizo dejarlo dentro de la casa, arriba de la mesa.",
+      llaves: "las llaves", llavesP: "dentro del bloque en el parrillero del patio trasero", llavesC: "en la cajita de seguridad", porton: "✅ Dejar el control del portón corredizo dentro de la casa, arriba de la mesa principal.", llavesC3: "en la cajita de seguridad, junto con el control de la alarma",
       quedar1: "una noche más", quedarN: n => n + " noches más", ofrece: "🌴 ¿Les gustaría *quedarse ", disp1: "*? Tenemos disponible la noche del ", dispN: "*? Tenemos disponible hasta el ",
       por: " por *USD ", tot: " en total*", cierreOf: ". Si les interesa, avísenme por acá y se las reservo. 😊", gracias: "Muchas gracias por su colaboración.", fin: "¡Será un gusto recibirlos nuevamente! 🌴✨" },
     en: { dias: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], meses: ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
@@ -751,7 +768,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       saludo: "We hope you're enjoying your last night and that you had a wonderful stay!", rec: "*Just a reminder: check-out is tomorrow by 10 AM.*",
       pedir: "When you leave, we kindly ask you to:", luces: "✅ Turn off all the lights.", calefon: "✅ Unplug the water heater.", ventanas: "✅ Close all the windows and lower the blinds.",
       basura: "✅ Take out the trash.", ropa: "✅ If possible, leave the bed linen and the hand towel together in one place.", antes: "✅ Before leaving: close the main door, activate the alarm and leave ",
-      llaves: "the keys", llavesP: "inside the block at the barbecue in the back patio", llavesC: "in the lockbox", porton: "*Please leave the sliding gate remote control inside the house, on the table.",
+      llaves: "the keys", llavesP: "inside the block at the barbecue in the back patio", llavesC: "in the lockbox", porton: "✅ Leave the sliding gate remote control inside the house, on the main table.", llavesC3: "in the lockbox, together with the alarm remote control",
       quedar1: "one more night", quedarN: n => n + " more nights", ofrece: "🌴 Would you like to *stay ", disp1: "*? We have availability for the night of ", dispN: "*? We have availability until ",
       por: " for *USD ", tot: " in total*", cierreOf: ". If you're interested, let us know here and we'll book it for you. 😊", gracias: "Thank you very much for your cooperation.", fin: "We'll be happy to welcome you again! 🌴✨" },
     pt: { dias: ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"], meses: ["", "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
@@ -759,7 +776,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       saludo: "Esperamos que estejam aproveitando a última noite e que tenham tido uma linda estadia!", rec: "*Lembramos que amanhã o check-out é até as 10h.*",
       pedir: "Na hora de sair, pedimos por favor:", luces: "✅ Apagar todas as luzes.", calefon: "✅ Tirar da tomada o aquecedor de água.", ventanas: "✅ Fechar todas as janelas e baixar as cortinas.",
       basura: "✅ Levar o lixo para fora.", ropa: "✅ Se possível, deixar a roupa de cama e a toalha de mão juntas em um só lugar.", antes: "✅ Antes de sair: fechar a porta principal, ativar o alarme e deixar ",
-      llaves: "as chaves", llavesP: "dentro do bloco na churrasqueira do pátio dos fundos", llavesC: "na caixinha de segurança", porton: "*Controle do portão de correr: deixar dentro da casa, em cima da mesa.",
+      llaves: "as chaves", llavesP: "dentro do bloco na churrasqueira do pátio dos fundos", llavesC: "na caixinha de segurança", porton: "✅ Deixar o controle do portão de correr dentro da casa, em cima da mesa principal.", llavesC3: "na caixinha de segurança, junto com o controle do alarme",
       quedar1: "mais uma noite", quedarN: n => "mais " + n + " noites", ofrece: "🌴 Gostariam de *ficar ", disp1: "*? Temos disponível a noite de ", dispN: "*? Temos disponível até ",
       por: " por *USD ", tot: " no total*", cierreOf: ". Se tiverem interesse, nos avisem por aqui e reservamos para vocês. 😊", gracias: "Muito obrigado pela colaboração.", fin: "Será um prazer recebê-los novamente! 🌴✨" },
   };
@@ -767,16 +784,18 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const idi = /^(es|en|pt)$/.test(r.idioma) ? r.idioma : (idiomaDeTel(r.telefono) || "es"), T = SAL_T[idi] || SAL_T.es;
     const f = k => { const [y, m, d] = k.split("-").map(Number); return T.fecha(T.dias[new Date(Date.UTC(y, m - 1, d)).getUTCDay()], d, T.meses[m]); };
     const nombre = primerNombre(r.cliente), casas = r.casas || [], gr = [];
-    const parr = casas.filter(id => id === 1 || id === 2), caj = casas.filter(id => id === 3 || id === 4);
+    const parr = casas.filter(id => id === 1 || id === 2);
+    const c3 = casas.filter(id => id === 3), c4 = casas.filter(id => id === 4);
     if (parr.length) gr.push([parr, T.llavesP]);
-    if (caj.length) gr.push([caj, T.llavesC]);
+    if (c3.length) gr.push([c3, T.llavesC3]);
+    if (c4.length) gr.push([c4, T.llavesC]);
     const llaves = gr.length > 1 ? T.llaves + " (" + gr.map(g => T.casa + " " + g[0].join(T.y) + ": " + g[1]).join("; ") + ")" : gr.length ? T.llaves + " " + gr[0][1] : T.llaves;
     const oferta = ext && ext.n ? T.ofrece + (ext.n === 1 ? T.quedar1 : T.quedarN(ext.n)) + (ext.n === 1 ? T.disp1 + f(r.salida) : T.dispN + f(dia(r.salida, ext.n))) + (ext.usd ? T.por + ext.usd + (ext.n * casas.length > 1 ? T.tot : "*") : "") + T.cierreOf : "";
     return [
       "*" + (nombre || T.huesped) + "*, " + T.noche,
       T.saludo,
       T.rec,
-      [T.pedir, "", T.luces, T.calefon, T.ventanas, T.basura, T.ropa, T.antes + llaves + "."].join("\n") + (casas.includes(3) ? "\n" + T.porton : ""),
+      [T.pedir, "", T.luces, T.calefon, T.ventanas, T.basura, T.ropa, ...(casas.includes(3) ? [T.porton] : []), T.antes + llaves + "."].join("\n"),
       oferta,
       T.gracias,
       T.fin,
@@ -1152,6 +1171,16 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const msg = t === "S" ? mensajeSalida(r, await extraSalida(r)) : mensajeAcceso(r, t);
     if (!msg) return res.status(404).type("text/plain").send("Faltan cargar los datos de acceso de esa casa (variable WA_ACCESO en Render).");
     res.redirect(302, "https://wa.me/" + r.telefono + "?text=" + encodeURIComponent(msg));
+  });
+  // Video privado de una casa: solo con el link firmado de esa reserva y hasta el día siguiente al check-out
+  app.get("/v/:casa/:archivo", (req, res) => {
+    const casa = String(req.params.casa || "").replace(/\D/g, ""), f = path.basename(String(req.params.archivo || "")), rid = String(req.query.r || ""), k = String(req.query.k || "");
+    const okSig = k.length === 24 && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(firmaVid(rid, casa, f)));
+    const r = okSig ? leerRes().find(x => x.id === rid) : null;
+    if (!r || r.pendiente || !(r.casas || []).map(String).includes(casa) || hoyUY() > dia(r.salida, 1) || !videosCasa(casa).includes(f))
+      return res.status(403).type("text/plain").send("Este enlace no es válido o ya venció. Escribinos por WhatsApp y te lo reenviamos.");
+    res.set({ "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" });
+    res.type("video/mp4").sendFile(f, { root: path.join(VID_DIR, "casa" + casa) });
   });
   // Registro de reservas desde la página /registrar (misma lógica que el chat del dueño)
   app.post("/api/admin/reservas", checkAuth, async (req, res) => {
