@@ -213,12 +213,12 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   /* ---------- textos ---------- */
   const REGLAS_MASCOTA =
     "🐾 Se acepta *una* mascota por unidad. Recordá las normas de estadía:\n" +
-    "• Tiene que traer su propia cama y recipientes de comida y agua.\n" +
+    "• Tiene que traer su propia camita y recipientes de comida y agua.\n" +
     "• No puede subirse a camas, colchones ni sillones.\n" +
-    "• Si deja pelos, olores o manchas que requieran limpieza especial, se cobra USD 100.";
+    "• Si deja pelos, olores o manchas que requieran limpieza especial, se cobra una multa de USD 100.";
   const textoCarga = (enTemp) =>
     "⚡ Potencia: 1,8 a 2,2 kW (carga lenta).\n" +
-    (enTemp ? "En verano la carga es gratuita." : "Fuera de verano cuesta $300 UYU por carga completa.") +
+    (enTemp ? "En verano la carga es gratuita." : "Fuera de verano cuesta $400 UYU por carga completa.") +
     "\nHay que coordinarla con nosotros antes de la estadía.";
 
   function resumen(s, from) {
@@ -326,7 +326,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "🧴 Traer toallas personales.", "",
       "🚫 *CONDICIONES IMPORTANTES*", "",
       "• Alojamiento exclusivo para las personas declaradas.",
-      "• No se permiten fiestas, eventos ni reuniones.",
+      "• No se permiten fiestas, eventos ni actividades comerciales. En Navidad y Fin de Año no hace falta coordinar con nosotros. Para un festejo excepcional (por ejemplo un cumpleaños con un par de invitados), coordiná antes con la administración indicando la cantidad de invitados.",
       "• Las visitas requieren autorización previa de la administración, aunque no pernocten.", "",
       "✅ *ACEPTACIÓN:* El huésped declara conocer, aceptar y comprometerse a cumplir estas condiciones durante toda su estadía.", "",
       "💬 La ubicación de la casa y las normas de estadía te las enviamos en el siguiente mensaje, para que las tengas a mano.",
@@ -355,17 +355,17 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     { id: "faq_checkin", titulo: "Check-in e ingreso", desc: "Horarios, llaves e instrucciones de acceso", re: /(check.?in|check.?out|a que hora|horario de (llegada|salida|entrada|ingreso)|hora de (llegada|salida|entrada|ingreso)|ingreso|llaves|como entro|instrucciones de acceso)/,
       r: "🕑 *Check-in y check-out*\n• Check-in: desde las 14:00 h.\n• Check-out: hasta las 10:00 h.\nSi necesitás otro horario, consultanos antes y lo coordinamos. Quedarse después del horario de salida sin autorización puede generar cargos adicionales.\n\n🔑 *Ingreso*\nUnos días antes de tu llegada te enviamos las instrucciones de acceso a la casa, siempre que la seña esté paga. Si el pago se hace al ingresar, coordinamos la entrega de las llaves contra el pago." },
     { id: "faq_mascotas", titulo: "Mascotas", desc: "Qué normas hay", re: /(mascota|perro|gato|perrito)/,
-      r: "🐾 *Mascotas*\nSe acepta *una* mascota por unidad, avisando al reservar.\n• Tiene que traer su propia cama y recipientes de comida y agua.\n• No puede subirse a camas, colchones ni sillones.\n• Si deja pelos, olores o manchas que requieran limpieza especial, se cobra USD 100." },
+      r: "🐾 *Mascotas*\nSe acepta *una* mascota por unidad, avisando al reservar.\n• Tiene que traer su propia camita y recipientes de comida y agua.\n• No puede subirse a camas, colchones ni sillones.\n• Si deja pelos, olores o manchas que requieran limpieza especial, se cobra una multa de USD 100." },
     { id: "faq_equipamiento", titulo: "Equipamiento", desc: "Wifi, aire, cocina y parrillero", re: /(wifi|wi-fi|internet|\baire\b|climatizacion|calefaccion|cocina|heladera|microondas|tostadora|utensilios|vajilla|parrillero|parrilla|barbacoa|horno de le)/,
-      r: "🏡 *Equipamiento*\n• Wifi de alta velocidad.\n• Aire acondicionado en todas las casas. Son casas modernas que aíslan muy bien la temperatura exterior.\n• Cocina equipada: cocina a gas, heladera, tostadora, microondas y todos los utensilios necesarios para cocinar.\n• Parrillero independiente en cada casa.\n• La Casa 3 además tiene barbacoa cerrada con horno de leña.\n\n❄️ Pedimos usar el aire con responsabilidad: en invierno entre 21 y 23 °C, en verano entre 24 y 26 °C, con puertas y ventanas cerradas." },
+      r: "🏡 *Equipamiento*\n• Wifi de alta velocidad.\n• Aire acondicionado en todas las casas. Son casas modernas que aíslan muy bien la temperatura exterior.\n• Cocina equipada: cocina a gas, heladera, tostadora, microondas y todos los utensilios necesarios para cocinar.\n• Parrillero independiente en cada casa.\n• La Casa 3 además tiene barbacoa cerrada con horno de leña.\n\n❄️ Pedimos usar el aire con responsabilidad: en invierno entre 21 y 23 °C, en verano entre 21 y 24 °C, con puertas y ventanas cerradas." },
     { id: "faq_cancelaciones", titulo: "Cancelaciones y cambios", desc: "Reprogramación de la reserva", re: /(cancel|reprogram|reembols|devoluc|devuelven|no puedo viajar|imprevisto)/,
       r: "🔄 *Cancelaciones y cambios*\n• Avisanos con la mayor anticipación posible.\n• En casos de fuerza mayor se puede *reprogramar* la reserva, según disponibilidad.\n• La seña no se reembolsa, pero se ofrece la reprogramación.\nCualquier cambio de fechas o de cantidad de huéspedes se comunica y se autoriza antes." },
     { id: "faq_incluye", titulo: "Qué incluye", desc: "Ropa de cama, playa, carga eléctrica", re: /(que incluye|incluye|cargos? extra|costos? extra|gastos? extra|se cobra|cobran|ropa de cama|sabanas|toalla|sombrilla|sillas de playa|servicio de playa|carga (de )?(auto|vehiculo)|estacion de carga|auto electrico)/,
-      r: "🛏️ *Qué incluye*\n• Ropa de cama.\n• ✅ Luz, agua, internet y limpieza *sin costo extra* (con uso razonable y respetando las normas de estadía). En otros alojamientos suelen cobrarse aparte 😉\n• 🏖️ Servicio de playa *gratis* en verano: hasta 4 sillas y una sombrilla por casa.\n🧴 Traé tus toallas personales.\n⚡ Estación de carga para autos eléctricos 🇺🇾🇦🇷: sirve para autos uruguayos y argentinos. 1,8 a 2,2 kW (carga lenta). En verano es gratuita; fuera de verano cuesta $300 UYU por carga completa. Se coordina con nosotros antes de la estadía." },
+      r: "🛏️ *Qué incluye*\n• Ropa de cama.\n• ✅ Luz, agua, internet y limpieza *sin costo extra* (con uso razonable y respetando las normas de estadía). En otros alojamientos suelen cobrarse aparte 😉\n• 🏖️ Servicio de playa *gratis* en verano: hasta 4 sillas y una sombrilla por casa.\n🧴 Traé tus toallas personales.\n⚡ Estación de carga para autos eléctricos 🇺🇾🇦🇷: sirve para autos uruguayos y argentinos. 1,8 a 2,2 kW (carga lenta). En verano es gratuita; fuera de verano cuesta $400 UYU por carga completa. Se coordina con nosotros antes de la estadía." },
     { id: "faq_estacionamiento", titulo: "Estacionamiento", desc: "Dónde dejar el auto", re: /(estacionamiento|cochera|garage|parking|donde (dejo|estaciono))/,
       r: "🚗 *Estacionamiento*\nHay estacionamiento privado para los huéspedes y los vehículos informados. No se pueden bloquear accesos ni usar espacios de otras unidades. No nos hacemos responsables por objetos dejados dentro de los vehículos." },
     { id: "faq_ruidos", titulo: "Ruidos, visitas y fumar", desc: "Normas de convivencia", re: /(fiesta|evento|ruido|visita|fumar|cigarr|horario de descanso|silencio)/,
-      r: "🤫 *Convivencia*\n• Horario de descanso: de 23:00 a 08:00 h.\n• No se permiten fiestas, eventos ni reuniones.\n• Solo se alojan las personas declaradas en la reserva; las visitas requieren autorización previa, aunque no pernocten.\n• Está prohibido fumar dentro de las viviendas." },
+      r: "🤫 *Convivencia*\n• Horario de descanso: de 23:00 a 08:00 h.\n• No se permiten fiestas, eventos ni actividades comerciales. En Navidad y Fin de Año no hace falta coordinar con nosotros. Para un festejo excepcional (por ejemplo un cumpleaños con un par de invitados), coordiná antes con la administración indicando la cantidad de invitados.\n• Solo se alojan las personas declaradas en la reserva; las visitas requieren autorización previa, aunque no pernocten.\n• Se agradece fumar afuera de las viviendas." },
     { id: "faq_pago", titulo: "Seña y formas de pago", desc: "Cómo se confirma la reserva", re: /(sena|medios? de pago|formas? de pago|como (pago|abono)|transferencia|cuenta bancaria|tarjeta)/,
       r: "💳 *Seña y formas de pago*\nLa seña equivale al valor de *una noche*. Podés pagarla con:\n• Tarjeta de crédito vía Airbnb (el precio en Airbnb puede ser distinto al directo por la comisión de la plataforma).\n• Transferencia BROU.\n• Prex (Uruguay, Argentina y exterior).\n• Abitab o Redpagos.\nLa reserva queda confirmada al enviar el comprobante y la foto del documento del huésped principal. Para empezar, escribí *reservar*." },
   ];
@@ -492,7 +492,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
         if (r.precioTotal) L.push("💰 Total: *USD " + (r.precioTotal.usd * K) + "*" + (K > 1 ? " por las " + K + " casas (USD " + r.precioTotal.usd + " cada una)" : ""));
         else L.push("💰 El precio para esas fechas te lo confirmamos enseguida.");
         if (d.playa === "si") L.push("🏖️ Servicio de playa gratis (" + d.sillas + " sillas y sombrilla).");
-        if (d.carga === "si") L.push(r.enTemporada ? "⚡ Carga eléctrica: gratuita en verano." : "⚡ Carga eléctrica: $300 UYU por carga completa, aparte.");
+        if (d.carga === "si") L.push(r.enTemporada ? "⚡ Carga eléctrica: gratuita en verano." : "⚡ Carga eléctrica: $400 UYU por carga completa, aparte.");
         L.push("✅ *Sin cargos extra*: luz, agua, internet y limpieza incluidos (respetando las normas de estadía). En otros alojamientos suelen cobrarse aparte 😉");
         L.push("\n¿Querés reservar ahora?");
         return buttons(to, L.join("\n"), [["reservar", "Reservar ahora"], ["duda", "Tengo una duda"], ["ahora_no", "Ahora no"]]);
@@ -668,8 +668,9 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const ALARMA = {
     ctrl12: "🔔 *Alarma*\n• *Para entrar:* frente a la puerta principal, presioná *una vez* el botón del medio del control. Cuando la *luz roja* junto a la puerta se apague, la alarma está desactivada y ya podés ingresar.\n• *Al salir:* cerrá todas las aberturas y la puerta principal, presioná *una vez* el botón del medio y fijate que se *encienda la luz roja* junto a la puerta.",
     casa3: "🔔 *Alarma*\n• *Para entrar:* presioná *una vez* el botón del medio del control (candado abierto 🔓). Vas a escuchar un sonido como de *pajarito* dentro de la casa: la alarma quedó desactivada.\n• *Al salir:* cerrá todas las aberturas y presioná el botón de arriba del control (candado cerrado 🔒). Vas a escuchar un *doble chiflido de pajarito*: alarma activada.",
-    casa4: "🔔 *Alarma*\n• *Para entrar:* al ingresar tenés *20 segundos* para colocar la clave en el teclado. Solo la clave y listo.\n• *Al salir:* mismo procedimiento, con un conteo de *20 segundos* para salir de la casa.",
+    casa4: "🔔 *Alarma*\n• *Para entrar:* al abrir la puerta principal tenés *20 segundos* para ingresar la clave en el tablero (arriba del sillón, del lado izquierdo mirando de frente; levantá la tapita). Vas a escuchar un conteo bien notorio. Ingresá solo la clave y listo.\n• *Al salir:* cerrá puertas y aberturas, ingresá la clave en el tablero y tenés *20 segundos* para salir y trancar la puerta principal.",
   };
+  const CASA4_ORDEN = "🚪 *Para entrar, en este orden:*\n1️⃣ El *portón corredizo* está abierto: corrélo hacia el costado, de izquierda a derecha.\n2️⃣ Andá a la *barbacoa*: debajo del parrillero está la *caja de seguridad* donde colocás el código para sacar el juego de llaves.\n3️⃣ Con las llaves abrí la *puerta principal* y desactivá la alarma (20 segundos).\n(Hay llaves de la reja de la puerta ventana lateral, del portón corredizo, de la puerta ventana lateral —solo si hace falta— y de habitaciones y baño.)";
   const CASA3_ORDEN = "🚪 *Para entrar, en este orden:*\n1️⃣ Sacá todo lo que hay en la *caja de seguridad*.\n2️⃣ Abrí el *portón chico* de enfrente con su llave.\n3️⃣ *Desactivá la alarma* (botón del medio del control, candado abierto 🔓).\n4️⃣ Abrí la *puerta principal* con la llave *azul*.\n5️⃣ El *control del portón del coche* está *dentro de la casa, sobre la mesa principal*.\n6️⃣ ¡Disfrutá tu estadía! 🌴\n🎞️ Te envío también un video corto con estos pasos 👇";
   const CASA3_CAJA = "📦 *En la caja de seguridad vas a encontrar:*\n• Llave de la *puerta principal* (la *azul*)\n• *Control de la alarma*\n• Llave de la *barbacoa*\n• Llave del *portón chico* de enfrente\n(El control del portón del coche *no* está en la caja: lo encontrás dentro de la casa, sobre la mesa principal.)";
   /* ---------- videos: privados por reserva (casas) y públicos (guía general) ---------- */
@@ -682,6 +683,8 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
   const videosCasa = id => { try { return fs.readdirSync(path.join(VID_DIR, "casa" + id)).filter(f => /\.(mp4|mov|m4v)$/i.test(f)).sort(); } catch (e) { return []; } };
   const firmaVid = (rid, casa, f) => crypto.createHmac("sha256", VERIFY || "sin-clave").update("video:" + rid + ":" + casa + ":" + f).digest("hex").slice(0, 24);
   const urlVideo = (r, casa, f) => SITE + "/v/" + casa + "/" + encodeURIComponent(f) + "?r=" + r.id + "&k=" + firmaVid(r.id, casa, f);
+  const videosSalida = id => { try { return fs.readdirSync(path.join(VID_DIR, "casa" + id, "salida")).filter(f => /\.(mp4|mov|m4v)$/i.test(f)).sort(); } catch (e) { return []; } };
+  const urlSalida = (r, casa, f) => SITE + "/s/" + casa + "/" + encodeURIComponent(f) + "?r=" + r.id + "&k=" + firmaVid(r.id, "s" + casa, f);
   const guiaTexto = () => { const L = GUIA.filter(([f]) => fs.existsSync(path.join(GUIA_DIR, f))).map(([f, t]) => "• " + t + ":\n" + SITE + "/guia/" + f); return L.length ? "🎬 *Videos útiles para tu estadía*\n" + L.join("\n") : ""; };
   function bloqueCasa(id, tipo, conClaves, r) {
     const a = ACCESO[String(id)] || {}, L = [];
@@ -692,6 +695,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       if (vids.length) L.push("🎥 *Cómo acceder a la casa* (mirá " + (vids.length > 1 ? "estos videos" : "este video") + " antes de llegar):\n" + vids.map(f => (vids.length > 1 ? "• " + tituloVideo(f) + ":\n" : "") + urlVideo(r, id, f)).join("\n"));
       else L.push(vid ? "🎥 *Cómo acceder a la casa* (mirá este video):\n" + vid : "🎥 *Cómo acceder a la casa:* a continuación te envío un video 👇");
       if (id === 3) L.push(CASA3_ORDEN, CASA3_CAJA);
+      if (id === 4) L.push(CASA4_ORDEN);
       L.push(id === 3 ? ALARMA.casa3 : id === 4 ? ALARMA.casa4 : ALARMA.ctrl12);
       if (conClaves) L.push(accesoClaves(id, a));
     } else L.push(accesoClaves(id, a));
@@ -780,6 +784,13 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       quedar1: "mais uma noite", quedarN: n => "mais " + n + " noites", ofrece: "🌴 Gostariam de *ficar ", disp1: "*? Temos disponível a noite de ", dispN: "*? Temos disponível até ",
       por: " por *USD ", tot: " no total*", cierreOf: ". Se tiverem interesse, nos avisem por aqui e reservamos para vocês. 😊", gracias: "Muito obrigado pela colaboração.", fin: "Será um prazer recebê-los novamente! 🌴✨" },
   };
+  function videoSalidaTxt(r, idi) {
+    if (!r || !r.id) return "";
+    const L = [];
+    for (const id of (r.casas || [])) { const v = videosSalida(id)[0]; if (v) L.push(((r.casas || []).length > 1 ? "Casa " + id + ": " : "") + urlSalida(r, id, v)); }
+    if (!L.length) return "";
+    return ({ es: "🎥 Mirá este video corto con el paso a paso del check-out:", en: "🎥 Watch this short video with the check-out steps:", pt: "🎥 Veja este vídeo curto com o passo a passo do check-out:" }[idi] || "🎥 Mirá este video corto con el paso a paso del check-out:") + "\n" + L.join("\n");
+  }
   function mensajeSalida(r, ext) {
     const idi = /^(es|en|pt)$/.test(r.idioma) ? r.idioma : (idiomaDeTel(r.telefono) || "es"), T = SAL_T[idi] || SAL_T.es;
     const f = k => { const [y, m, d] = k.split("-").map(Number); return T.fecha(T.dias[new Date(Date.UTC(y, m - 1, d)).getUTCDay()], d, T.meses[m]); };
@@ -796,6 +807,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       T.saludo,
       T.rec,
       [T.pedir, "", T.luces, T.calefon, T.ventanas, T.basura, T.ropa, ...(casas.includes(3) ? [T.porton] : []), T.antes + llaves + "."].join("\n"),
+      videoSalidaTxt(r, idi),
       oferta,
       T.gracias,
       T.fin,
@@ -1182,6 +1194,16 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     res.set({ "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" });
     res.type("video/mp4").sendFile(f, { root: path.join(VID_DIR, "casa" + casa) });
   });
+  // Video de check-out: link firmado por reserva y casa, vence el día siguiente a la salida
+  app.get("/s/:casa/:archivo", (req, res) => {
+    const casa = String(req.params.casa || "").replace(/\D/g, ""), f = path.basename(String(req.params.archivo || "")), rid = String(req.query.r || ""), k = String(req.query.k || "");
+    const okSig = k.length === 24 && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(firmaVid(rid, "s" + casa, f)));
+    const r = okSig ? leerRes().find(x => x.id === rid) : null;
+    if (!r || r.pendiente || !(r.casas || []).map(String).includes(casa) || hoyUY() > dia(r.salida, 1) || !videosSalida(casa).includes(f))
+      return res.status(403).type("text/plain").send("Este enlace no es válido o ya venció. Escribinos por WhatsApp y te lo reenviamos.");
+    res.set({ "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" });
+    res.type("video/mp4").sendFile(f, { root: path.join(VID_DIR, "casa" + casa, "salida") });
+  });
   // Registro de reservas desde la página /registrar (misma lógica que el chat del dueño)
   app.post("/api/admin/reservas", checkAuth, async (req, res) => {
     const b = req.body || {};
@@ -1491,7 +1513,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
       "🧴 Traer toallas personales.", "",
       "🚫 *CONDICIONES IMPORTANTES*", "",
       "• Alojamiento exclusivo para las personas declaradas.",
-      "• No se permiten fiestas, eventos ni reuniones.",
+      "• No se permiten fiestas, eventos ni actividades comerciales. En Navidad y Fin de Año no hace falta coordinar con nosotros. Para un festejo excepcional (por ejemplo un cumpleaños con un par de invitados), coordiná antes con la administración indicando la cantidad de invitados.",
       "• Las visitas requieren autorización previa de la administración, aunque no pernocten.", "",
       "✅ *ACEPTACIÓN:* El huésped declara conocer, aceptar y comprometerse a cumplir estas condiciones durante toda su estadía.", "",
       "💬 La ubicación de la casa y las normas de estadía te las enviamos en el siguiente mensaje, para que las tengas a mano.",
