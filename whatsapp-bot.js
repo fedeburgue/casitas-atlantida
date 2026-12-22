@@ -789,7 +789,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const L = [];
     for (const id of (r.casas || [])) { const v = videosSalida(id)[0]; if (v) L.push(((r.casas || []).length > 1 ? "Casa " + id + ": " : "") + urlSalida(r, id, v)); }
     if (!L.length) return "";
-    return ({ es: "🎥 Mirá este video corto con el paso a paso del check-out:", en: "🎥 Watch this short video with the check-out steps:", pt: "🎥 Veja este vídeo curto com o passo a passo do check-out:" }[idi] || "🎥 Mirá este video corto con el paso a paso del check-out:") + "\n" + L.join("\n");
+    return ({ es: "🎥 Antes de irse, miren este video corto con los pasos:", en: "🎥 Before leaving, please watch this short video with the steps:", pt: "🎥 Antes de sair, vejam este vídeo curto com os passos:" }[idi] || "🎥 Antes de irse, miren este video corto con los pasos:") + "\n" + L.join("\n");
   }
   function mensajeSalida(r, ext) {
     const idi = /^(es|en|pt)$/.test(r.idioma) ? r.idioma : (idiomaDeTel(r.telefono) || "es"), T = SAL_T[idi] || SAL_T.es;
@@ -802,12 +802,16 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     if (c4.length) gr.push([c4, T.llavesC]);
     const llaves = gr.length > 1 ? T.llaves + " (" + gr.map(g => T.casa + " " + g[0].join(T.y) + ": " + g[1]).join("; ") + ")" : gr.length ? T.llaves + " " + gr[0][1] : T.llaves;
     const oferta = ext && ext.n ? T.ofrece + (ext.n === 1 ? T.quedar1 : T.quedarN(ext.n)) + (ext.n === 1 ? T.disp1 + f(r.salida) : T.dispN + f(dia(r.salida, ext.n))) + (ext.usd ? T.por + ext.usd + (ext.n * casas.length > 1 ? T.tot : "*") : "") + T.cierreOf : "";
+    const vidTxt = videoSalidaTxt(r, idi);
+    if (vidTxt) { // con video: mensaje corto (el video ya trae todos los pasos)
+      const brev = { es: "Esperamos que hayan disfrutado la estadía. *Mañana el check-out es hasta las 10 AM.*", en: "We hope you enjoyed your stay. *Check-out is tomorrow by 10 AM.*", pt: "Esperamos que tenham gostado da estadia. *O check-out amanhã é até as 10h.*" }[idi] || "";
+      return ["*" + (nombre || T.huesped) + "*, " + T.noche, brev, vidTxt, oferta, T.fin].filter(Boolean).join("\n\n");
+    }
     return [
       "*" + (nombre || T.huesped) + "*, " + T.noche,
       T.saludo,
       T.rec,
       [T.pedir, "", T.luces, T.calefon, T.ventanas, T.basura, T.ropa, ...(casas.includes(3) ? [T.porton] : []), T.antes + llaves + "."].join("\n"),
-      videoSalidaTxt(r, idi),
       oferta,
       T.gracias,
       T.fin,
