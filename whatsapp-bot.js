@@ -1422,6 +1422,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const b = req.body || {}, arr = leerRes(), r = arr.find(x => x.id === String(b.id || ""));
     if (!r) return res.json({ ok: false, mensaje: "No encontré esa reserva." });
     const t = (v, n) => String(v == null ? "" : v).slice(0, n).trim();
+    { const tel = String(b.telefono == null ? "" : b.telefono).replace(/\D/g, ""); if (tel) { if (tel.length < 8 || tel.length > 15) return res.json({ ok: false, mensaje: "El teléfono no parece válido: poné el número completo con código de país (ej. 59899123456)." }); r.telefono = tel; } }
     r.cliente = t(b.cliente, 80) || r.cliente; r.total = t(b.total, 40); r.plataforma = t(b.plataforma, 20) || "WHATS"; r.pais = t(b.pais, 20); r.ciudad = t(b.ciudad, 40); r.estado = t(b.estado, 40); r.obs = t(b.obs, 200);
     { const cm = parseFloat(String(b.comision == null ? "" : b.comision).replace(",", ".")); r.comision = isNaN(cm) ? undefined : Math.max(0, Math.min(60, cm)); const ip = parseFloat(String(b.impuesto == null ? "" : b.impuesto).replace(",", ".")); r.impuesto = isNaN(ip) ? undefined : Math.max(0, Math.min(60, ip)); }
     r.autoElec = ["si", "no"].includes(b.autoElec) ? b.autoElec : r.autoElec; r.sillas = /^(si|no|[1-4])$/.test(String(b.sillas)) ? String(b.sillas) : r.sillas;

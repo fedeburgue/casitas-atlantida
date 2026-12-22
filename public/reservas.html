@@ -78,6 +78,7 @@
     <h1 style="font-size:19px">Editar reserva</h1>
     <p class="sub" id="edTit"></p>
     <label for="edNombre">Huésped principal</label><input id="edNombre" autocomplete="off">
+    <label for="edTel">Teléfono (con código de país, ej. 59899123456)</label><input id="edTel" type="tel" inputmode="tel" autocomplete="off">
     <div class="row2">
       <div><label for="edTotal">Total (ej. USD 1275)</label><input id="edTotal" autocomplete="off"></div>
       <div><label for="edCom">Comisión % (vacío = la de la planilla)</label><input id="edCom" inputmode="decimal" autocomplete="off"></div>
@@ -161,14 +162,14 @@ $("lista").addEventListener("click", e => {
   const b = e.target.closest("button[data-ed]"); if (!b) return;
   const x = filas[+b.dataset.ed]; editId = x.id;
   $("edTit").textContent = f(x.entrada) + " → " + f(x.salida) + " · Casa " + x.casas.join(" + ");
-  $("edNombre").value = x.cliente.startsWith("+") ? "" : x.cliente;
+  $("edNombre").value = x.cliente.startsWith("+") ? "" : x.cliente; $("edTel").value = x.telefono || "";
   $("edTotal").value = x.totalTxt || ""; $("edPlat").value = x.plataforma || "WHATS"; $("edCom").value = x.comision == null ? "" : x.comision; $("edImp").value = x.impuesto == null ? "" : x.impuesto;
   $("edPais").value = x.pais || ""; $("edCiudad").value = x.ciudad || ""; $("edEstado").value = x.estado || ""; $("edAuto").value = x.autoElec || ""; $("edSillas").value = x.sillas || ""; $("edObs").value = x.obs || "";
   $("modal").hidden = false;
 });
 $("edCerrar").onclick = () => { $("modal").hidden = true; };
 $("edGuardar").onclick = async () => {
-  const r = await api("/api/admin/reservas/editar", { method: "POST", body: JSON.stringify({ id: editId, cliente: $("edNombre").value, total: $("edTotal").value, plataforma: $("edPlat").value, comision: $("edCom").value, impuesto: $("edImp").value, pais: $("edPais").value, ciudad: $("edCiudad").value, estado: $("edEstado").value, autoElec: $("edAuto").value, sillas: $("edSillas").value, obs: $("edObs").value }) });
+  const r = await api("/api/admin/reservas/editar", { method: "POST", body: JSON.stringify({ id: editId, cliente: $("edNombre").value, telefono: $("edTel").value, total: $("edTotal").value, plataforma: $("edPlat").value, comision: $("edCom").value, impuesto: $("edImp").value, pais: $("edPais").value, ciudad: $("edCiudad").value, estado: $("edEstado").value, autoElec: $("edAuto").value, sillas: $("edSillas").value, obs: $("edObs").value }) });
   if (!r.j.ok) { alert(r.j.mensaje || "No se pudo guardar"); return; }
   $("modal").hidden = true; cargar();
 };
