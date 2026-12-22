@@ -1179,9 +1179,13 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const ok = k.length === 24 && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(firmaEnv(id, t)));
     if (!ok) return res.status(403).type("text/plain").send("Enlace no válido.");
     const r = leerRes().find(x => x.id === id);
-    if (!r || !r.telefono) return res.status(404).type("text/plain").send("No encontré esa reserva.");
+    if (!r) return res.status(404).type("text/plain").send("No encontré esa reserva.");
     const msg = t === "S" ? mensajeSalida(r, await extraSalida(r)) : mensajeAcceso(r, t);
     if (!msg) return res.status(404).type("text/plain").send("Faltan cargar los datos de acceso de esa casa (variable WA_ACCESO en Render).");
+    if (!r.telefono) { // reserva sin teléfono (Airbnb/Booking): se muestra el mensaje para copiarlo y pegarlo en la plataforma
+      const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+      return res.type("html").send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mensaje</title><body style="font-family:-apple-system,sans-serif;margin:16px"><p><b>Esta reserva no tiene teléfono.</b> Copiá el mensaje y pegalo en el chat de la plataforma (Airbnb/Booking).</p><textarea id="m" style="width:100%;height:60vh;font-size:16px;padding:10px">' + esc(msg) + '</textarea><p><button style="font-size:18px;padding:12px 18px" onclick="var m=document.getElementById(\'m\');m.select();m.setSelectionRange(0,99999);navigator.clipboard&&navigator.clipboard.writeText(m.value);this.textContent=\'¡Copiado!\'">Copiar mensaje</button></p></body>');
+    }
     res.redirect(302, "https://wa.me/" + r.telefono + "?text=" + encodeURIComponent(msg));
   });
   // Video privado de una casa: solo con el link firmado de esa reserva y hasta el día siguiente al check-out
@@ -1666,7 +1670,7 @@ module.exports = function mountWhatsApp(app, { readConfig, writeConfig, DATA_DIR
     const hoy = hoyUY();
     res.json(leerRes().filter(r => r.salida >= hoy).sort((x, y) => x.entrada.localeCompare(y.entrada)).map(r => Object.assign({}, r, {
       enlaceD: "https://wa.me/" + r.telefono + "?text=" + encodeURIComponent(IDIOMAS.traducir(detallesCampos({ casas: r.casas, entrada: r.entrada, salida: r.salida, total: r.total || "", pendiente: !!r.pendiente }), r.idioma || idiomaDeTel(r.telefono))),
-      enlaceA: !r.pendiente && mensajeAcceso(r, "A") ? urlEnviar(r.id, "A") : "", enlaceB: !r.pendiente && !CLAVES_ANTES && mensajeAcceso(r, "B") ? urlEnviar(r.id, "B") : "",
+      enlaceA: !r.pendiente && mensajeAcceso(r, "A") ? urlEnviar(r.id, "A") : "", enlaceS: !r.pendiente && (r.casas || []).length ? urlEnviar(r.id, "S") : "", enlaceB: !r.pendiente && !CLAVES_ANTES && mensajeAcceso(r, "B") ? urlEnviar(r.id, "B") : "",
     })));
   });
   // Para disparar el resumen a mano o desde un servicio externo que despierte el servidor cada mañana:
